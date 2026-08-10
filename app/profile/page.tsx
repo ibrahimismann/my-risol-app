@@ -1,0 +1,131 @@
+// app/profile/page.tsx
+'use client';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+
+export default function ProfilePage() {
+  const [name, setName] = useState('Pengguna RisolPro');
+  const [phone, setPhone] = useState('08123456789');
+  const [address, setAddress] = useState('Jl. Raya Jajanan Pasar No. 45');
+  const [successMessage, setSuccessMessage] = useState('');
+
+  useEffect(() => {
+    // Ambil data dari localStorage jika ada
+    const session = localStorage.getItem('user_session');
+    if (session) {
+      const parsed = JSON.parse(session);
+      if (parsed.name) setName(parsed.name);
+      if (parsed.phone) setPhone(parsed.phone);
+      if (parsed.address) setAddress(parsed.address);
+    }
+  }, []);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = {
+      email: 'ki@gmail.com',
+      name,
+      phone,
+      address,
+    };
+    localStorage.setItem('user_session', JSON.stringify(updated));
+    setSuccessMessage('Profil berhasil disimpan!');
+    setTimeout(() => setSuccessMessage(''), 3000);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between font-sans">
+      {/* Navbar */}
+      <nav className="flex justify-between items-center px-6 md:px-16 py-4 bg-white border-b border-slate-100 sticky top-0 z-40">
+        <Link href="/" className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-orange-600 flex items-center justify-center text-white font-black shadow-md">
+            RP
+          </div>
+          <h1 className="text-xl font-black text-orange-600">RisolPro &bull; Store</h1>
+        </Link>
+        <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl">
+          &larr; Kembali ke Beranda
+        </Link>
+      </nav>
+
+      {/* Konten Utama */}
+      <main className="max-w-xl w-full mx-auto px-6 py-12 flex-1">
+        <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm space-y-6">
+          <div className="border-b border-slate-100 pb-5">
+            <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3 py-1 rounded-full">
+              Halaman Profil
+            </span>
+            <h2 className="text-2xl font-black text-slate-900 mt-2">Edit Data Profil</h2>
+            <p className="text-xs text-slate-500 mt-1 font-medium">
+              Ubah data diri Anda di bawah ini secara langsung.
+            </p>
+          </div>
+
+          {successMessage && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold p-4 rounded-2xl">
+              ✅ {successMessage}
+            </div>
+          )}
+
+          <form onSubmit={handleSave} className="space-y-4">
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                Nama Lengkap
+              </label>
+              <input 
+                type="text" 
+                value={name} 
+                onChange={(e) => setName(e.target.value)} 
+                required
+                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                Nomor WhatsApp / Telepon
+              </label>
+              <input 
+                type="text" 
+                value={phone} 
+                onChange={(e) => setPhone(e.target.value)} 
+                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+                Alamat Pengiriman
+              </label>
+              <textarea 
+                rows={3}
+                value={address} 
+                onChange={(e) => setAddress(e.target.value)} 
+                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 resize-none"
+              />
+            </div>
+
+            <div className="pt-4 flex gap-3">
+              <button 
+                type="submit"
+                className="flex-1 bg-orange-600 hover:bg-orange-700 text-white font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition"
+              >
+                Simpan Perubahan
+              </button>
+              <Link 
+                href="/"
+                className="px-5 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-black text-xs uppercase tracking-wider rounded-xl text-center"
+              >
+                Batal
+              </Link>
+            </div>
+          </form>
+        </div>
+      </main>
+
+      <footer className="py-6 text-center text-slate-400 text-xs bg-white border-t border-slate-100">
+        &copy; 2026 RisolPro Indonesia
+      </footer>
+    </div>
+  );
+}

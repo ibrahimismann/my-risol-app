@@ -1,91 +1,284 @@
 // app/auth/page.tsx
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 export default function AuthPage() {
-  const [isLogin, setIsLogin] = useState(true);
+  const [isLogin, setIsLogin] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'buyer' | 'seller'>('buyer');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const router = useRouter();
 
-  const handleAuth = (e: React.FormEvent) => {
+  // Kredensial khusus admin — TIDAK ditampilkan di UI mana pun.
+  // Admin cukup login lewat form yang sama persis seperti pembeli biasa,
+  // memakai identitas ini, dan otomatis diarahkan ke dashboard admin.
+  const ADMIN_IDENTIFIER = 'admin@risolpro.com';
+  const ADMIN_PASSWORD = 'RisolProAdmin#2026';
+
+  useEffect(() => {
+    // Hapus riwayat sesi dan cache registrasi sebelumnya agar data user lama terhapus bersih saat beralih mode atau memulai sesi baru
+    localStorage.removeItem('user_session');
+    localStorage.removeItem('last_reg_name');
+    localStorage.removeItem('last_reg_email');
+
+    // Reset input form
+    setName('');
+    setEmail('');
+    setPassword('');
+    setPhone('');
+    setAddress('');
+  }, [isLogin]);
+
+  const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Simulasi arah navigasi berdasarkan role setelah auth sukses
-    if (role === 'seller') {
-      router.push('/seller/dashboard');
-    } else {
-      router.push('/');
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    try {
+      await new Promise((res) => setTimeout(res, 500)); // Simulasi jeda mulus
+
+      if (isLogin) {
+        // --- PROSES LOGIN ---
+        if (!name && !email) {
+          throw new Error('Nama atau email harus diisi.');
+        }
+
+        // Cek kredensial admin secara diam-diam (tanpa ada petunjuk apa pun di UI)
+        const loginIdentifier = name || email;
+        if (loginIdentifier === ADMIN_IDENTIFIER && password === ADMIN_PASSWORD) {
+          const adminSession = {
+            token: 'session-admin-' + Date.now(),
+            email: ADMIN_IDENTIFIER,
+            name: 'Admin RisolPro',
+            phone: '-',
+            address: '-',
+            role: 'seller',
+          };
+          localStorage.setItem('user_session', JSON.stringify(adminSession));
+          router.push('/seller/dashboard');
+          router.refresh();
+          return;
+        }
+
+        // Ambil data user tersimpan dari localStorage browser
+        const registeredUsers = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+        const foundUser = registeredUsers.find(
+          (u: any) => u.name === name || u.email === name || u.email === email
+        );
+
+        if (!foundUser) {
+          throw new Error('Akun tidak ditemukan. Silakan daftar terlebih dahulu.');
+        }
+
+        if (foundUser.password && foundUser.password !== password) {
+          throw new Error('Password salah! Silakan coba lagi.');
+        }
+
+        // Buat sesi login aktif
+        const sessionData = {
+          token: 'session-' + Date.now(),
+          email: foundUser.email,
+          name: foundUser.name,
+          phone: foundUser.phone,
+          address: foundUser.address,
+          role: 'buyer',
+        };
+        localStorage.setItem('user_session', JSON.stringify(sessionData));
+
+        // Tandai supaya beranda menampilkan ucapan selamat datang setelah redirect
+        localStorage.setItem('just_logged_in', foundUser.name || 'Pelanggan');
+
+        router.push('/');
+        router.refresh();
+      } else {
+        // --- PROSES REGISTER ---
+        if (!name || !email || !password) {
+          throw new Error('Semua field wajib diisi!');
+        }
+
+        const registeredUsers = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+        
+        // Cek apakah email sudah terdaftar
+        const existing = registeredUsers.find((u: any) => u.email === email);
+        if (existing) {
+          throw new Error('Email sudah terdaftar. Silakan langsung masuk.');
+        }
+
+        const newUser = {
+          id: 'user-' + Date.now(),
+          email,
+          password,
+          name,
+          phone: phone || '-',
+          address: address || '-',
+          role: 'buyer',
+        };
+
+        registeredUsers.push(newUser);
+        localStorage.setItem('app_users_db', JSON.stringify(registeredUsers));
+        localStorage.setItem('last_reg_name', name);
+        localStorage.setItem('last_reg_email', email);
+
+        setSuccessMsg('Registrasi berhasil! Silakan masukkan password Anda untuk masuk.');
+        setIsLogin(true);
+        setPassword('');
+      }
+    } catch (error: any) {
+      setErrorMsg(error.message || 'Terjadi kesalahan sistem.');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-gray-100 p-8">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-extrabold text-orange-600 mb-1">RisolPro $\bullet$ App</h1>
-          <p className="text-sm text-gray-500">{isLogin ? 'Masuk ke akun kamu' : 'Daftar akun baru'}</p>
-        </div>
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-between relative overflow-hidden">
+      <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-orange-100/60 blur-3xl pointer-events-none"></div>
+      <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-amber-100/60 blur-3xl pointer-events-none"></div>
 
-        <form onSubmit={handleAuth} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 mb-1">Pilih Role</label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setRole('buyer')}
-                className={`py-2.5 rounded-xl border text-sm font-semibold transition ${role === 'buyer' ? 'border-orange-500 bg-orange-50 text-orange-600' : 'border-gray-200 text-gray-600'}`}
-              >
-                Pembeli
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('seller')}
-                className={`py-2.5 rounded-xl border text-sm font-semibold transition ${role === 'seller' ? 'border-orange-500 bg-orange-50 text-orange-600' : 'border-gray-200 text-gray-600'}`}
-              >
-                Penjual
-              </button>
+      <nav className="relative flex items-center justify-between px-6 py-4 bg-white/90 backdrop-blur-md border-b border-slate-100">
+        <div className="flex items-center gap-2.5">
+          <span className="bg-gradient-to-tr from-orange-600 to-amber-500 text-white font-black w-8 h-8 rounded-xl flex items-center justify-center text-xs shadow-md shadow-orange-500/20">RP</span>
+          <span className="font-black text-slate-800 text-base">RisolPro &bull; Store</span>
+        </div>
+        <Link href="/" className="text-xs font-bold text-slate-500 hover:text-orange-600 transition">
+          &larr; Kembali ke Beranda
+        </Link>
+      </nav>
+
+      {/* Form Card */}
+      <div className="relative flex items-center justify-center px-4 py-10">
+        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8">
+          <div className="text-center mb-6">
+            <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+              RP
             </div>
+            <h1 className="text-2xl font-black text-slate-900 mb-1">RisolPro <span className="text-orange-600">&bull; App</span></h1>
+            <p className="text-xs text-slate-500 font-medium">
+              {isLogin ? 'Masuk dengan akun yang telah didaftarkan' : 'Daftar akun baru untuk mulai berbelanja'}
+            </p>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 mb-1">Email</label>
-            <input 
-              type="email" 
-              required 
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="nama@email.com" 
-              className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm" 
-            />
+          {errorMsg && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-600 text-xs font-semibold rounded-2xl">
+              {errorMsg}
+            </div>
+          )}
+
+          {successMsg && (
+            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-600 text-xs font-semibold rounded-2xl">
+              {successMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleAuth} className="space-y-4">
+            {!isLogin ? (
+              <>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Nama Lengkap / Username</label>
+                  <input 
+                    type="text" 
+                    required 
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Nama kamu" 
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Nomor Telepon / WhatsApp</label>
+                  <input 
+                    type="text" 
+                    required 
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="08123456789" 
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Alamat Pengiriman</label>
+                  <textarea 
+                    required 
+                    rows={2}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Alamat lengkap kamu" 
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Email</label>
+                  <input 
+                    type="email" 
+                    required 
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@email.com" 
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Nama / Email</label>
+                  <input 
+                    type="text" 
+                    required 
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Masukkan nama atau email" 
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+                  />
+                </div>
+              </>
+            )}
+
+            <div>
+              <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Password</label>
+              <input 
+                type="password" 
+                required 
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••" 
+                className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
+              />
+            </div>
+
+            <button 
+              type="submit" 
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 bg-orange-600 text-white py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-orange-700 transition shadow-lg shadow-orange-500/20 disabled:opacity-50 mt-2"
+            >
+              {loading ? 'Memproses...' : (isLogin ? 'Masuk ke Beranda' : 'Daftar Sekarang')}
+            </button>
+          </form>
+
+          <div className="text-center mt-6">
+            <button 
+              onClick={() => setIsLogin(!isLogin)} 
+              className="text-xs text-slate-500 hover:text-orange-600 font-bold transition"
+            >
+              {isLogin ? "Belum punya akun? Daftar di sini" : "Sudah punya akun? Masuk"}
+            </button>
           </div>
-
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-gray-600 mb-1">Password</label>
-            <input 
-              type="password" 
-              required 
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••" 
-              className="w-full px-4 py-2.5 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm" 
-            />
-          </div>
-
-          <button type="submit" className="w-full bg-orange-600 text-white py-3 rounded-xl font-semibold text-sm hover:bg-orange-700 transition shadow-sm">
-            {isLogin ? 'Masuk Sekarang' : 'Daftar Akun'}
-          </button>
-        </form>
-
-        <div className="text-center mt-6">
-          <button 
-            onClick={() => setIsLogin(!isLogin)} 
-            className="text-xs text-gray-500 hover:text-orange-600 font-medium transition"
-          >
-            {isLogin ? "Belum punya akun? Daftar di sini" : "Sudah punya akun? Masuk"}
-          </button>
         </div>
+      </div>
+      
+      <div className="relative py-4 text-center text-[10px] text-slate-400 font-medium">
+        RisolPro Store &bull; Sistem Aplikasi Penjualan Makanan
       </div>
     </div>
   );
