@@ -17,24 +17,16 @@ export default function AuthPage() {
   const router = useRouter();
 
   // Kredensial khusus admin — TIDAK ditampilkan di UI mana pun.
-  // Admin cukup login lewat form yang sama persis seperti pembeli biasa,
-  // memakai identitas ini, dan otomatis diarahkan ke dashboard admin.
   const ADMIN_IDENTIFIER = 'admin@risolpro.com';
   const ADMIN_PASSWORD = 'RisolProAdmin#2026';
 
+  // Bersihkan sesi aktif HANYA sekali saat halaman auth pertama kali dibuka.
+  // Tidak lagi bergantung pada [isLogin], supaya field nama/email yang baru
+  // saja diisi saat registrasi TIDAK ikut terhapus ketika sistem otomatis
+  // memindahkan user dari form Daftar ke form Masuk.
   useEffect(() => {
-    // Hapus riwayat sesi dan cache registrasi sebelumnya agar data user lama terhapus bersih saat beralih mode atau memulai sesi baru
     localStorage.removeItem('user_session');
-    localStorage.removeItem('last_reg_name');
-    localStorage.removeItem('last_reg_email');
-
-    // Reset input form
-    setName('');
-    setEmail('');
-    setPassword('');
-    setPhone('');
-    setAddress('');
-  }, [isLogin]);
+  }, []);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,8 +43,9 @@ export default function AuthPage() {
           throw new Error('Nama atau email harus diisi.');
         }
 
-        // Cek kredensial admin secara diam-diam (tanpa ada petunjuk apa pun di UI)
         const loginIdentifier = name || email;
+
+        // Cek kredensial admin secara diam-diam
         if (loginIdentifier === ADMIN_IDENTIFIER && password === ADMIN_PASSWORD) {
           const adminSession = {
             token: 'session-admin-' + Date.now(),
@@ -68,10 +61,10 @@ export default function AuthPage() {
           return;
         }
 
-        // Ambil data user tersimpan dari localStorage browser
+        // Ambil data riwayat user tersimpan dari localStorage browser
         const registeredUsers = JSON.parse(localStorage.getItem('app_users_db') || '[]');
         const foundUser = registeredUsers.find(
-          (u: any) => u.name === name || u.email === name || u.email === email
+          (u: any) => u.name === loginIdentifier || u.email === loginIdentifier
         );
 
         if (!foundUser) {
@@ -92,8 +85,6 @@ export default function AuthPage() {
           role: 'buyer',
         };
         localStorage.setItem('user_session', JSON.stringify(sessionData));
-
-        // Tandai supaya beranda menampilkan ucapan selamat datang setelah redirect
         localStorage.setItem('just_logged_in', foundUser.name || 'Pelanggan');
 
         router.push('/');
@@ -124,11 +115,12 @@ export default function AuthPage() {
 
         registeredUsers.push(newUser);
         localStorage.setItem('app_users_db', JSON.stringify(registeredUsers));
-        localStorage.setItem('last_reg_name', name);
-        localStorage.setItem('last_reg_email', email);
 
-        setSuccessMsg('Registrasi berhasil! Silakan masukkan password Anda untuk masuk.');
+        setSuccessMsg('Registrasi berhasil! Nama dan email sudah otomatis terisi, tinggal masukkan password Anda untuk masuk.');
         setIsLogin(true);
+        // 🔑 Nama & email SENGAJA TIDAK dikosongkan di sini, supaya otomatis
+        // terisi di form login sesuai data yang baru saja diisi user.
+        // Hanya password yang dikosongkan karena perlu diketik ulang demi keamanan.
         setPassword('');
       }
     } catch (error: any) {
@@ -136,6 +128,18 @@ export default function AuthPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+
+  const switchModeManually = () => {
+    setIsLogin((prev) => !prev);
+    setName('');
+    setEmail('');
+    setPassword('');
+    setPhone('');
+    setAddress('');
+    setErrorMsg('');
+    setSuccessMsg('');
   };
 
   return (
@@ -238,7 +242,7 @@ export default function AuthPage() {
                     required 
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Masukkan nama atau email" 
+                    placeholder="Masukkan nama atau email terdaftar" 
                     className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
                   />
                 </div>
@@ -268,7 +272,7 @@ export default function AuthPage() {
 
           <div className="text-center mt-6">
             <button 
-              onClick={() => setIsLogin(!isLogin)} 
+              onClick={switchModeManually} 
               className="text-xs text-slate-500 hover:text-orange-600 font-bold transition"
             >
               {isLogin ? "Belum punya akun? Daftar di sini" : "Sudah punya akun? Masuk"}

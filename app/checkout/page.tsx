@@ -2,11 +2,8 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { supabase } from '@/Lib/supabase';
 
-// Daftar menu cepat untuk ditambahkan langsung dari halaman checkout
-// Catatan: id sengaja dibuat di rentang 9001-9004 (bukan 1-10) supaya TIDAK bertabrakan
-// dengan id produk asli dari beranda (id 1-10). Kalau id-nya sama, sistem keranjang bisa
-// keliru menganggap dua produk berbeda sebagai produk yang sama dan salah menambah quantity.
 const QUICK_MENUS = [
   { id: 9001, name: 'Risol Vegetables', price: 2500, priceFormatted: 'Rp 2.500' },
   { id: 9002, name: 'Risol Mayo Spesial', price: 3500, priceFormatted: 'Rp 3.500' },
@@ -14,15 +11,37 @@ const QUICK_MENUS = [
   { id: 9004, name: 'Risol Keju Lumer', price: 4000, priceFormatted: 'Rp 4.000' },
 ];
 
+type PaymentMethod = 'COD' | 'QRIS' | null;
+type CheckoutStage = 'form' | 'qris_waiting' | 'receipt';
+
 export default function CheckoutPage() {
   const [cart, setCart] = useState<any[]>([]);
   const [userData, setUserData] = useState({ name: '', phone: '', address: '' });
-  const [showAddMenu, setShowAddMenu] = useState(false); // State untuk toggle panel tambah menu
+  const [showAddMenu, setShowAddMenu] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
 
-  // Ambil data keranjang dan profil user
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(null);
+  const [checkoutStage, setCheckoutStage] = useState<CheckoutStage>('form');
+  const [lastOrder, setLastOrder] = useState<any>(null);
+
   useEffect(() => {
     const loadCartAndUser = () => {
-      const savedCart = localStorage.getItem('cart');
+      const session = localStorage.getItem('user_session');
+      let cartKey: string | null = null;
+
+      if (session) {
+        try {
+          const parsed = JSON.parse(session);
+          setUserData({
+            name: parsed.name || '',
+            phone: parsed.phone || '',
+            address: parsed.address || '',
+          });
+          if (parsed.email) cartKey = `cart_${parsed.email}`;
+        } catch (e) {}
+      }
+
+      const savedCart = cartKey ? localStorage.getItem(cartKey) : null;
       if (savedCart) {
         try {
           setCart(JSON.parse(savedCart));
@@ -32,31 +51,13 @@ export default function CheckoutPage() {
       } else {
         setCart([]);
       }
-
-      const session = localStorage.getItem('user_session');
-      if (session) {
-        try {
-          const parsed = JSON.parse(session);
-          setUserData({
-            name: parsed.name || '',
-            phone: parsed.phone || '',
-            address: parsed.address || '',
-          });
-        } catch (e) {}
-      }
     };
 
-    // Muat pertama kali saat halaman checkout dibuka
     loadCartAndUser();
 
-    // 'storage' → sinkron kalau keranjang diubah dari tab lain
     window.addEventListener('storage', loadCartAndUser);
-    // 'focus' & 'visibilitychange' → jaga-jaga kalau user balik ke tab ini setelah
-    // menambah barang di beranda pada tab yang sama sebelumnya, atau lewat navigasi
-    // back/forward browser yang kadang tidak me-remount komponen
     window.addEventListener('focus', loadCartAndUser);
     document.addEventListener('visibilitychange', loadCartAndUser);
-    // 'pageshow' → menangani kasus halaman dipulihkan dari bfcache (tombol back browser)
     window.addEventListener('pageshow', loadCartAndUser);
 
     return () => {
@@ -66,6 +67,17 @@ export default function CheckoutPage() {
       window.removeEventListener('pageshow', loadCartAndUser);
     };
   }, []);
+
+  const getCartKey = () => {
+    const session = localStorage.getItem('user_session');
+    if (!session) return null;
+    try {
+      const parsed = JSON.parse(session);
+      return parsed.email ? `cart_${parsed.email}` : null;
+    } catch (e) {
+      return null;
+    }
+  };
 
   const updateQuantity = (id: number, delta: number) => {
     const updated = cart.map((item) => {
@@ -77,16 +89,17 @@ export default function CheckoutPage() {
     }).filter(Boolean);
 
     setCart(updated);
-    localStorage.setItem('cart', JSON.stringify(updated));
+    const cartKey = getCartKey();
+    if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updated));
   };
 
   const removeItem = (id: number) => {
     const updated = cart.filter((item) => item.id !== id);
     setCart(updated);
-    localStorage.setItem('cart', JSON.stringify(updated));
+    const cartKey = getCartKey();
+    if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updated));
   };
 
-  // Fungsi untuk menambah menu langsung dari halaman checkout
   const addQuickItem = (menu: typeof QUICK_MENUS[0]) => {
     const existing = cart.find((item) => item.id === menu.id);
     let updated;
@@ -98,30 +111,31 @@ export default function CheckoutPage() {
       updated = [...cart, { ...menu, quantity: 1 }];
     }
     setCart(updated);
-    localStorage.setItem('cart', JSON.stringify(updated));
+    const cartKey = getCartKey();
+    if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updated));
   };
 
   const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
   const shippingCost = subtotal > 0 ? 10000 : 0;
   const totalPayment = subtotal + shippingCost;
 
-  // Generator teks pesan WhatsApp
   const generateWhatsAppMessage = () => {
-    let message = `*HALO RISOLPRO, SAYA INGIN MEMESAN*%0A%0A`;
-    message += `*Data Pemesan:*%0A`;
-    message += `- Nama: ${userData.name || '-' }%0A`;
-    message += `- No. Telepon: ${userData.phone || '-' }%0A`;
-    message += `- Alamat: ${userData.address || '-' }%0A%0A`;
+    let message = `*HALO RISOLPRO, SAYA INGIN MEMESAN*\n\n`;
+    message += `*Data Pemesan:*\n`;
+    message += `- Nama: ${userData.name || '-'}\n`;
+    message += `- No. Telepon: ${userData.phone || '-'}\n`;
+    message += `- Alamat: ${userData.address || '-'}\n\n`;
     
-    message += `*Daftar Pesanan:*%0A`;
+    message += `*Daftar Pesanan:*\n`;
     cart.forEach((item, index) => {
-      message += `${index + 1}. ${item.name} (${item.quantity}x) - ${item.priceFormatted || 'Rp ' + (item.price * item.quantity).toLocaleString('id-ID')}%0A`;
+      message += `${index + 1}. ${item.name} (${item.quantity}x) - ${item.priceFormatted || 'Rp ' + (item.price * item.quantity).toLocaleString('id-ID')}\n`;
     });
 
-    message += `%0A*Rincian Biaya:*%0A`;
-    message += `- Subtotal Produk: Rp ${subtotal.toLocaleString('id-ID')}%0A`;
-    message += `- Estimasi Ongkir: Rp ${shippingCost.toLocaleString('id-ID')}%0A`;
-    message += `- *Total Pembayaran: Rp ${totalPayment.toLocaleString('id-ID')}*%0A%0A`;
+    message += `\n*Rincian Biaya:*\n`;
+    message += `- Subtotal Produk: Rp ${subtotal.toLocaleString('id-ID')}\n`;
+    message += `- Estimasi Ongkir: Rp ${shippingCost.toLocaleString('id-ID')}\n`;
+    message += `- *Total Pembayaran: Rp ${totalPayment.toLocaleString('id-ID')}*\n\n`;
+    message += `Metode Pembayaran: COD (Bayar di Tempat)\n\n`;
     message += `Mohon segera diproses ya kak, terima kasih!`;
     return message;
   };
@@ -130,63 +144,82 @@ export default function CheckoutPage() {
   const waMessage = encodeURIComponent(generateWhatsAppMessage());
   const waUrl = `https://wa.me/${adminPhone}?text=${waMessage}`;
 
-  // Deteksi apakah user membuka dari perangkat mobile (Android/iOS) atau desktop
   const isMobileDevice = () => {
     if (typeof navigator === 'undefined') return false;
     return /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
   };
 
-  // Deteksi browser desktop versi lama / embedded webview (mis. preview browser di code
-  // editor, WebView aplikasi lain, dll). WhatsApp Web menolak browser semacam ini dengan
-  // halaman "WhatsApp works with Google Chrome 100+", jadi untuk kasus ini kita harus
-  // pakai wa.me sebagai fallback, bukan web.whatsapp.com.
   const isUnsupportedDesktopBrowser = () => {
     if (typeof navigator === 'undefined') return false;
     const ua = navigator.userAgent;
-
-    // Tandai sebagai embedded/uncommon webview (Electron, CEF, dsb — biasanya dipakai
-    // oleh preview browser di code editor atau aplikasi desktop non-browser)
     if (/Electron|CEF|VSCode/i.test(ua)) return true;
-
-    // Cek versi Chrome/Chromium — WhatsApp Web mensyaratkan Chrome 100+
     const chromeMatch = ua.match(/Chrom(?:e|ium)\/(\d+)/);
     if (chromeMatch && parseInt(chromeMatch[1], 10) < 100) return true;
-
     return false;
   };
 
-  // Bangun URL WhatsApp langsung sesuai perangkat, supaya tidak mampir ke halaman
-  // perantara "Open app / Continue to WhatsApp Web" seperti pada screenshot
   const getDirectWhatsAppUrl = () => {
     if (isMobileDevice()) {
-      // Di HP, deep link whatsapp:// langsung membuka aplikasi WhatsApp tanpa halaman perantara
       return `whatsapp://send?phone=${adminPhone}&text=${waMessage}`;
     }
     if (isUnsupportedDesktopBrowser()) {
-      // Browser desktop tidak didukung web.whatsapp.com (mis. browser lama/embedded) → pakai wa.me
       return waUrl;
     }
-    // Di desktop dengan browser modern, web.whatsapp.com langsung membuka chat
-    // tanpa halaman perantara
     return `https://web.whatsapp.com/send?phone=${adminPhone}&text=${waMessage}`;
   };
 
-  const handleCheckoutClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+  const buildReceiptData = (orderId: number | string, method: 'COD' | 'QRIS', status: string) => ({
+    id: orderId,
+    date: new Date(),
+    name: userData.name || '-',
+    phone: userData.phone || '-',
+    address: userData.address || '-',
+    items: cart.map((item) => ({ ...item })),
+    subtotal,
+    shippingCost,
+    total: totalPayment,
+    paymentMethod: method,
+    status,
+  });
+
+  const handleCodCheckout = async (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (cart.length === 0) {
       e.preventDefault();
       alert('Keranjang belanja Anda masih kosong!');
       return;
     }
 
-    // Cegah perilaku default <a> (yang membuka tab baru ke halaman perantara wa.me)
-    // lalu navigasi langsung ke URL WhatsApp sesuai perangkat pada tab yang sama.
     e.preventDefault();
+    if (isSubmittingOrder) return;
+    setIsSubmittingOrder(true);
+
+    let insertedId: number | string = Date.now();
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert({
+          buyer_name: userData.name || '-',
+          phone: userData.phone || '-',
+          address: userData.address || '-',
+          payment_method: 'COD',
+          total_price: totalPayment,
+          status: 'Pending',
+        })
+        .select()
+        .single();
+
+      if (error) {
+        console.error('Gagal menyimpan pesanan ke Supabase:', error);
+      } else if (data) {
+        insertedId = data.id;
+      }
+    } catch (err) {
+      console.error('Gagal menyimpan pesanan:', err);
+    }
 
     const directUrl = getDirectWhatsAppUrl();
 
     if (isMobileDevice()) {
-      // Coba buka aplikasi WhatsApp langsung. Jika aplikasi tidak terpasang,
-      // fallback otomatis ke wa.me setelah jeda singkat.
       const fallbackTimer = setTimeout(() => {
         window.location.href = waUrl;
       }, 1200);
@@ -197,200 +230,589 @@ export default function CheckoutPage() {
       window.open(directUrl, '_blank', 'noopener,noreferrer');
     }
 
-    // Hapus keranjang setelah tombol diklik dan diarahkan ke WhatsApp
-    localStorage.removeItem('cart');
+    setLastOrder(buildReceiptData(insertedId, 'COD', 'Pending — Bayar di Tempat'));
+    const cartKey = getCartKey();
+    if (cartKey) localStorage.removeItem(cartKey);
+
+    setCheckoutStage('receipt');
+    setIsSubmittingOrder(false);
   };
 
+  const [pendingOrderId, setPendingOrderId] = useState<number | string | null>(null);
+  const [qrisPollingError, setQrisPollingError] = useState(false);
+
+  const startQrisPayment = async () => {
+    if (cart.length === 0) {
+      alert('Keranjang belanja Anda masih kosong!');
+      return;
+    }
+    if (isSubmittingOrder) return;
+    setIsSubmittingOrder(true);
+    setQrisPollingError(false);
+
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert({
+          buyer_name: userData.name || '-',
+          phone: userData.phone || '-',
+          address: userData.address || '-',
+          payment_method: 'QRIS',
+          total_price: totalPayment,
+          status: 'Pending',
+          payment_verified: false,
+        })
+        .select()
+        .single();
+
+      if (error || !data) {
+        console.error('Gagal membuat pesanan QRIS:', error);
+        alert('Gagal membuat pesanan. Silakan coba lagi.');
+        setIsSubmittingOrder(false);
+        return;
+      }
+
+      setPendingOrderId(data.id);
+      setCheckoutStage('qris_waiting');
+    } catch (err) {
+      console.error('Gagal membuat pesanan QRIS:', err);
+      alert('Terjadi kesalahan sistem.');
+    }
+
+    setIsSubmittingOrder(false);
+  };
+
+  useEffect(() => {
+    if (checkoutStage !== 'qris_waiting' || !pendingOrderId) return;
+
+    const interval = setInterval(async () => {
+      const { data, error } = await supabase
+        .from('orders')
+        .select('payment_verified, status')
+        .eq('id', pendingOrderId)
+        .single();
+
+      if (error) {
+        setQrisPollingError(true);
+        return;
+      }
+      setQrisPollingError(false);
+
+      if (data?.payment_verified) {
+        clearInterval(interval);
+        setLastOrder(buildReceiptData(pendingOrderId, 'QRIS', 'Lunas — Terverifikasi Admin ✅'));
+        const cartKey = getCartKey();
+        if (cartKey) localStorage.removeItem(cartKey);
+        setCheckoutStage('receipt');
+      }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [checkoutStage, pendingOrderId]);
+
+  const cancelQrisPayment = async () => {
+    if (pendingOrderId) {
+      try {
+        await supabase.from('orders').delete().eq('id', pendingOrderId).eq('payment_verified', false);
+      } catch (err) {
+        console.error('Gagal membatalkan pesanan:', err);
+      }
+    }
+    setPendingOrderId(null);
+    setCheckoutStage('form');
+  };
+
+  const startNewOrder = () => {
+    setCheckoutStage('form');
+    setPaymentMethod(null);
+    setLastOrder(null);
+    setPendingOrderId(null);
+  };
+
+  const REAL_QRIS_IMAGE_URL = ''; 
+  const qrisPlaceholderData = encodeURIComponent(
+    `RisolPro Pembayaran | Total: Rp${totalPayment.toLocaleString('id-ID')} | ${userData.name || 'Pelanggan'}`
+  );
+  const qrisImageSrc = REAL_QRIS_IMAGE_URL || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrisPlaceholderData}`;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between font-sans">
+    <div className="min-h-screen bg-slate-50/70 text-slate-800 flex flex-col justify-between font-sans selection:bg-orange-500 selection:text-white">
       {/* Navbar */}
-      <nav className="flex justify-between items-center px-6 md:px-16 py-4 bg-white border-b border-slate-100 sticky top-0 z-40 shadow-xs">
-        <Link href="/" className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-orange-600 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+      <nav className="flex justify-between items-center px-6 md:px-16 py-4 bg-white/80 backdrop-blur-md border-b border-slate-100 sticky top-0 z-40 shadow-xs print:hidden">
+        <Link href="/" className="flex items-center gap-3 group">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 flex items-center justify-center text-white font-black shadow-lg shadow-orange-500/25 group-hover:scale-105 transition duration-300">
             RP
           </div>
           <h1 className="text-xl font-black tracking-tight bg-gradient-to-r from-orange-600 to-amber-600 bg-clip-text text-transparent">
             RisolPro &bull; Checkout
           </h1>
         </Link>
-        <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+        <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200">
           &larr; Halaman Utama
         </Link>
       </nav>
 
-      {/* Konten Utama */}
-      <main className="max-w-4xl w-full mx-auto px-6 py-10 flex-1 grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Detail Pengiriman */}
-        <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm space-y-6">
-          <div>
-            <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3 py-1 rounded-full">
-              Langkah Terakhir
-            </span>
-            <h2 className="text-xl font-black text-slate-900 mt-2">Detail Pengiriman</h2>
-            <p className="text-xs text-slate-500 mt-1 font-medium">
-              Pesanan akan dikirimkan sesuai data profil aktif Anda.
-            </p>
+      {/* ================= TAHAP: FORM CHECKOUT ================= */}
+      {checkoutStage === 'form' && (
+        <main className="max-w-4xl w-full mx-auto px-6 py-10 flex-1 grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+          {/* Detail Pengiriman */}
+          <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-6">
+            <div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3.5 py-1.5 rounded-full">
+                Langkah Terakhir
+              </span>
+              <h2 className="text-2xl font-black text-slate-900 mt-3">Detail Pengiriman</h2>
+              <p className="text-xs text-slate-500 mt-1 font-medium">
+                Pesanan akan dikirimkan sesuai data profil aktif Anda.
+              </p>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div>
+                <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2">Nama Penerima</label>
+                <input 
+                  type="text" 
+                  value={userData.name} 
+                  onChange={(e) => setUserData({...userData, name: e.target.value})}
+                  className="w-full bg-slate-50/80 font-bold text-slate-900 px-4 py-3.5 rounded-2xl border border-slate-200/80 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition duration-200"
+                  placeholder="Nama lengkap"
+                />
+              </div>
+              <div>
+                <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2">Nomor WhatsApp</label>
+                <input 
+                  type="text" 
+                  value={userData.phone} 
+                  onChange={(e) => setUserData({...userData, phone: e.target.value})}
+                  className="w-full bg-slate-50/80 font-bold text-slate-900 px-4 py-3.5 rounded-2xl border border-slate-200/80 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition duration-200"
+                  placeholder="Nomor telepon aktif"
+                />
+              </div>
+              <div>
+                <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2">Alamat Lengkap</label>
+                <textarea 
+                  rows={3}
+                  value={userData.address} 
+                  onChange={(e) => setUserData({...userData, address: e.target.value})}
+                  className="w-full bg-slate-50/80 font-bold text-slate-900 px-4 py-3.5 rounded-2xl border border-slate-200/80 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition duration-200 resize-none"
+                  placeholder="Alamat jalan, nomor rumah, patokan"
+                />
+              </div>
+              <div className="pt-2">
+                <Link href="/profile" className="text-orange-600 font-extrabold hover:text-orange-700 hover:underline inline-flex items-center gap-1 transition">
+                  ✏️ Edit profil permanen di pengaturan akun &rarr;
+                </Link>
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-4 text-xs">
+          {/* Ringkasan Pesanan & Tambah Menu */}
+          <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-6 flex flex-col justify-between">
             <div>
-              <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Nama Penerima</label>
-              <input 
-                type="text" 
-                value={userData.name} 
-                onChange={(e) => setUserData({...userData, name: e.target.value})}
-                className="w-full bg-slate-50 font-bold text-slate-900 px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 transition"
-                placeholder="Nama lengkap"
-              />
-            </div>
-            <div>
-              <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Nomor WhatsApp</label>
-              <input 
-                type="text" 
-                value={userData.phone} 
-                onChange={(e) => setUserData({...userData, phone: e.target.value})}
-                className="w-full bg-slate-50 font-bold text-slate-900 px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 transition"
-                placeholder="Nomor telepon aktif"
-              />
-            </div>
-            <div>
-              <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">Alamat Lengkap</label>
-              <textarea 
-                rows={3}
-                value={userData.address} 
-                onChange={(e) => setUserData({...userData, address: e.target.value})}
-                className="w-full bg-slate-50 font-bold text-slate-900 px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 transition resize-none"
-                placeholder="Alamat jalan, nomor rumah, patokan"
-              />
-            </div>
-            <div className="pt-1">
-              <Link href="/profile" className="text-orange-600 font-extrabold hover:underline">
-                ✏️ Edit profil permanen di pengaturan akun &rarr;
-              </Link>
-            </div>
-          </div>
-        </div>
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-2xl font-black text-slate-900">Ringkasan Pesanan</h2>
+                <button 
+                  onClick={() => setShowAddMenu(!showAddMenu)}
+                  className="text-xs font-black bg-orange-50 text-orange-600 hover:bg-orange-100 px-3.5 py-2 rounded-xl transition cursor-pointer"
+                >
+                  {showAddMenu ? '✕ Tutup Menu' : '+ Tambahkan Pesanan'}
+                </button>
+              </div>
 
-        {/* Ringkasan Pesanan & Tambah Menu */}
-        <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm space-y-6 flex flex-col justify-between">
-          <div>
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-xl font-black text-slate-900">Ringkasan Pesanan</h2>
-              <button 
-                onClick={() => setShowAddMenu(!showAddMenu)}
-                className="text-xs font-black bg-orange-50 text-orange-600 hover:bg-orange-100 px-3 py-1.5 rounded-xl transition cursor-pointer"
-              >
-                {showAddMenu ? '✕ Tutup Menu' : '+ Tambahkan Pesanan'}
-              </button>
-            </div>
+              {/* Panel Tambah Pesanan Cepat */}
+              {showAddMenu && (
+                <div className="mb-4 p-4 bg-orange-50/60 border border-orange-100/80 rounded-2xl space-y-2.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-orange-800">Pilih Risol Tambahan:</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {QUICK_MENUS.map((menu) => (
+                      <button
+                        key={menu.id}
+                        onClick={() => addQuickItem(menu)}
+                        className="flex justify-between items-center p-3 bg-white hover:bg-orange-600 hover:text-white text-slate-800 rounded-xl border border-orange-200/60 text-xs font-bold transition shadow-2xs cursor-pointer group"
+                      >
+                        <span className="truncate pr-1">{menu.name}</span>
+                        <span className="text-[10px] text-orange-600 group-hover:text-white shrink-0 font-extrabold">+{menu.priceFormatted}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              
+              {cart.length === 0 ? (
+                <div className="text-center py-10 space-y-3 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                  <p className="text-xs text-slate-400 font-bold">Keranjang belanja Anda masih kosong.</p>
+                  <button 
+                    onClick={() => setShowAddMenu(true)}
+                    className="px-4.5 py-2.5 bg-orange-600 text-white text-xs font-black rounded-xl hover:bg-orange-700 transition shadow-md shadow-orange-500/20 cursor-pointer"
+                  >
+                    + Tambahkan Pesanan Sekarang
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-52 overflow-y-auto pr-2">
+                  {cart.map((item) => (
+                    <div key={item.id} className="flex justify-between items-center text-xs border-b border-slate-100/80 pb-3">
+                      <div className="pr-2">
+                        <p className="font-black text-slate-900">{item.name}</p>
+                        <p className="text-slate-400 font-bold">{item.priceFormatted || 'Rp ' + item.price.toLocaleString('id-ID')}</p>
+                      </div>
 
-            {/* Panel Tambah Pesanan Cepat */}
-            {showAddMenu && (
-              <div className="mb-4 p-4 bg-orange-50/50 border border-orange-100 rounded-2xl space-y-2 animate-fadeIn">
-                <p className="text-[11px] font-black uppercase tracking-wider text-orange-800">Pilih Risol Tambahan:</p>
-                <div className="grid grid-cols-2 gap-2">
-                  {QUICK_MENUS.map((menu) => (
-                    <button
-                      key={menu.id}
-                      onClick={() => addQuickItem(menu)}
-                      className="flex justify-between items-center p-2.5 bg-white hover:bg-orange-600 hover:text-white text-slate-800 rounded-xl border border-orange-200/60 text-xs font-bold transition shadow-xs cursor-pointer group"
-                    >
-                      <span className="truncate pr-1">{menu.name}</span>
-                      <span className="text-[10px] text-orange-600 group-hover:text-white shrink-0">+{menu.priceFormatted}</span>
-                    </button>
+                      <div className="flex items-center gap-3">
+                        <div className="flex items-center border border-slate-200 rounded-xl bg-slate-50 overflow-hidden shadow-2xs">
+                          <button 
+                            onClick={() => updateQuantity(item.id, -1)}
+                            className="px-2.5 py-1 font-black text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                          >
+                            -
+                          </button>
+                          <span className="px-2.5 font-black text-slate-900 text-[11px]">
+                            {item.quantity}
+                          </span>
+                          <button 
+                            onClick={() => updateQuantity(item.id, 1)}
+                            className="px-2.5 py-1 font-black text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+
+                        <span className="font-black text-slate-900 w-16 text-right">
+                          Rp {(item.price * item.quantity).toLocaleString('id-ID')}
+                        </span>
+
+                        <button 
+                          onClick={() => removeItem(item.id)}
+                          className="text-slate-300 hover:text-red-500 font-bold p-1 transition cursor-pointer"
+                          title="Hapus"
+                        >
+                          &times;
+                        </button>
+                      </div>
+                    </div>
                   ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3.5 pt-5 border-t border-slate-100 text-xs">
+              <div className="flex justify-between text-slate-500 font-medium">
+                <span>Subtotal Produk</span>
+                <span className="font-bold text-slate-800">Rp {subtotal.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between text-slate-500 font-medium">
+                <span>Estimasi Ongkir</span>
+                <span className="font-bold text-slate-800">Rp {shippingCost.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between text-sm font-black text-slate-900 pt-3 border-t border-slate-100">
+                <span>Total Pembayaran</span>
+                <span className="text-orange-600 text-base">Rp {totalPayment.toLocaleString('id-ID')}</span>
+              </div>
+
+              {/* PILIH METODE PEMBAYARAN */}
+              <div className="pt-2">
+                <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2.5">Metode Pembayaran</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('COD')}
+                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
+                      paymentMethod === 'COD' 
+                        ? 'border-emerald-500 bg-emerald-50/60 shadow-md shadow-emerald-500/10 scale-[1.02]' 
+                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      paymentMethod === 'COD' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                    }`}>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                      </svg>
+                    </div>
+                    <div className="text-center">
+                      <span className="font-black text-slate-900 block leading-tight">COD</span>
+                      <span className="text-[10px] text-slate-400 font-medium block mt-0.5">Bayar di tempat</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('QRIS')}
+                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
+                      paymentMethod === 'QRIS' 
+                        ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]' 
+                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      paymentMethod === 'QRIS' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                    }`}>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                      </svg>
+                    </div>
+                    <div className="text-center">
+                      <span className="font-black text-slate-900 block leading-tight">QRIS</span>
+                      <span className="text-[10px] text-slate-400 font-medium block mt-0.5">Scan & bayar instan</span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {paymentMethod === 'COD' && (
+                <a 
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleCodCheckout}
+                  className={`w-full mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 text-center block ${
+                    cart.length === 0 || isSubmittingOrder ? 'opacity-50 pointer-events-none' : 'cursor-pointer hover:scale-[1.01]'
+                  }`}
+                >
+                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                  </svg>
+                  <span>{isSubmittingOrder ? '⏳ Menyimpan Pesanan...' : 'Pesan Sekarang via WhatsApp'}</span>
+                </a>
+              )}
+
+              {paymentMethod === 'QRIS' && (
+                <button
+                  type="button"
+                  onClick={startQrisPayment}
+                  disabled={cart.length === 0 || isSubmittingOrder}
+                  className="w-full mt-3 bg-orange-600 hover:bg-orange-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer hover:scale-[1.01]"
+                >
+                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                  </svg>
+                  <span>{isSubmittingOrder ? '⏳ Menyiapkan Pembayaran...' : 'Lanjutkan ke Pembayaran QRIS'}</span>
+                </button>
+              )}
+
+              {!paymentMethod && (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full mt-3 bg-slate-100 text-slate-400 font-black text-xs uppercase tracking-wider py-4 rounded-2xl cursor-not-allowed border border-slate-200/60"
+                >
+                  Pilih metode pembayaran dulu
+                </button>
+              )}
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ================= TAHAP: MENUNGGU PEMBAYARAN QRIS ================= */}
+      {checkoutStage === 'qris_waiting' && (
+        <main className="max-w-md w-full mx-auto px-6 py-10 flex-1 flex items-center">
+          <div className="w-full bg-white p-8 rounded-3xl border border-slate-100 shadow-xl text-center space-y-6">
+            <span className="inline-block text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3.5 py-1.5 rounded-full">
+              Scan Untuk Bayar
+            </span>
+            <div>
+              <h2 className="text-2xl font-black text-slate-900 mt-1">Pembayaran QRIS</h2>
+              <p className="text-xs text-slate-500 font-medium mt-1">
+                Scan kode QR di bawah ini pakai aplikasi e-wallet atau m-banking apa saja yang mendukung QRIS.
+              </p>
+            </div>
+
+            <div className="flex justify-center">
+              <div className="p-4 bg-white border-2 border-slate-100 rounded-3xl shadow-md">
+                <img src={qrisImageSrc} alt="QRIS Payment" className="w-56 h-56 object-contain rounded-xl" />
+              </div>
+            </div>
+
+            <div className="bg-orange-50/70 border border-orange-100 rounded-2xl p-4">
+              <p className="text-[10px] font-extrabold uppercase tracking-widest text-orange-600 mb-1">Total yang Harus Dibayar</p>
+              <p className="text-2xl font-black text-slate-900">Rp {totalPayment.toLocaleString('id-ID')}</p>
+              <p className="text-[10px] text-slate-400 font-medium mt-1">No. Referensi: #ORD-{pendingOrderId}</p>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-200/60 rounded-2xl p-5 flex flex-col items-center gap-3">
+              <span className="w-8 h-8 border-[3px] border-slate-200 border-t-orange-500 rounded-full animate-spin"></span>
+              <div>
+                <p className="text-xs font-black text-slate-700">Menunggu Konfirmasi Pembayaran</p>
+                <p className="text-[10px] text-slate-400 font-medium mt-1 leading-relaxed">
+                  Halaman ini akan otomatis berubah menjadi struk begitu admin memverifikasi pembayaran Anda diterima. Jangan tutup halaman ini setelah selesai membayar.
+                </p>
+              </div>
+            </div>
+
+            {qrisPollingError && (
+              <p className="text-[10px] text-red-500 font-bold">⚠️ Gagal memeriksa status pembayaran. Memeriksa ulang otomatis...</p>
+            )}
+
+            <div className="bg-amber-50 border border-amber-100 rounded-2xl p-3.5 text-left">
+              <p className="text-[10px] text-amber-800 font-medium leading-relaxed">
+                💡 Kalau sudah membayar tapi status tidak berubah dalam beberapa menit, hubungi admin lewat WhatsApp dan sertakan nomor referensi di atas sebagai bukti.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={cancelQrisPayment}
+              className="w-full bg-white border border-slate-200 text-slate-500 hover:bg-slate-50 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition cursor-pointer"
+            >
+              Batalkan Pesanan
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* ================= TAHAP: STRUK PEMBELIAN ================= */}
+      {checkoutStage === 'receipt' && lastOrder && (
+        <main className="max-w-md w-full mx-auto px-6 py-10 flex-1">
+          <div id="receipt-print-area" className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm space-y-5">
+            <div className="text-center space-y-1">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl mb-2">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7"></path>
+                </svg>
+              </div>
+              <h2 className="text-lg font-black text-slate-900">
+                {lastOrder.paymentMethod === 'QRIS' ? 'Pembayaran Terverifikasi!' : 'Pesanan Berhasil Dibuat!'}
+              </h2>
+              <p className="text-xs text-slate-500 font-medium">Simpan atau screenshot struk ini sebagai bukti pemesanan.</p>
+            </div>
+
+            {lastOrder.paymentMethod === 'QRIS' ? (
+              <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-xs font-black text-emerald-700">Pembayaran QRIS sudah dikonfirmasi admin</p>
+                  <p className="text-[10px] text-emerald-700/80 font-medium leading-relaxed mt-0.5">
+                    Admin RisolPro telah mengecek dan memastikan dana Anda diterima. Pesanan sekarang akan segera diproses.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/30">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-xs font-black text-amber-700">Pembayaran dilakukan saat barang tiba (COD)</p>
+                  <p className="text-[10px] text-amber-700/80 font-medium leading-relaxed mt-0.5">
+                    Siapkan uang pas sejumlah total pembayaran di bawah untuk diserahkan ke kurir/admin saat pesanan diantar.
+                  </p>
                 </div>
               </div>
             )}
-            
-            {cart.length === 0 ? (
-              <div className="text-center py-10 space-y-3 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                <p className="text-xs text-slate-400 font-bold">Keranjang belanja Anda masih kosong.</p>
-                <button 
-                  onClick={() => setShowAddMenu(true)}
-                  className="px-4 py-2 bg-orange-600 text-white text-xs font-black rounded-xl hover:bg-orange-700 transition shadow-md shadow-orange-500/20 cursor-pointer"
-                >
-                  + Tambahkan Pesanan Sekarang
-                </button>
+
+            <div className="border-t border-b border-dashed border-slate-200 py-4 space-y-2">
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400 font-medium">No. Pesanan</span>
+                <span className="font-black text-slate-900">#ORD-{lastOrder.id}</span>
               </div>
-            ) : (
-              <div className="space-y-3 max-h-52 overflow-y-auto pr-2">
-                {cart.map((item) => (
-                  <div key={item.id} className="flex justify-between items-center text-xs border-b border-slate-50 pb-3">
-                    <div className="pr-2">
-                      <p className="font-black text-slate-900">{item.name}</p>
-                      <p className="text-slate-400 font-bold">{item.priceFormatted || 'Rp ' + item.price.toLocaleString('id-ID')}</p>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50">
-                        <button 
-                          onClick={() => updateQuantity(item.id, -1)}
-                          className="px-2 py-0.5 font-black text-slate-600 hover:bg-slate-200 rounded-l-lg cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <span className="px-2 font-black text-slate-900 text-[11px]">
-                          {item.quantity}
-                        </span>
-                        <button 
-                          onClick={() => updateQuantity(item.id, 1)}
-                          className="px-2 py-0.5 font-black text-slate-600 hover:bg-slate-200 rounded-r-lg cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-
-                      <span className="font-black text-slate-900 w-16 text-right">
-                        Rp {(item.price * item.quantity).toLocaleString('id-ID')}
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400 font-medium">Tanggal</span>
+                <span className="font-bold text-slate-700">{lastOrder.date.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between text-xs items-center">
+                <span className="text-slate-400 font-medium">Metode Bayar</span>
+                <span className="font-bold text-slate-700 inline-flex items-center gap-1.5">
+                  {lastOrder.paymentMethod === 'QRIS' ? (
+                    <>
+                      <span className="w-4 h-4 rounded-md bg-orange-500 text-white flex items-center justify-center">
+                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                        </svg>
                       </span>
-
-                      <button 
-                        onClick={() => removeItem(item.id)}
-                        className="text-slate-300 hover:text-red-500 font-bold px-1 transition cursor-pointer"
-                        title="Hapus"
-                      >
-                        &times;
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                      QRIS
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-4 h-4 rounded-md bg-emerald-600 text-white flex items-center justify-center">
+                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                        </svg>
+                      </span>
+                      COD
+                    </>
+                  )}
+                </span>
               </div>
-            )}
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400 font-medium">Status Pembayaran</span>
+                <span className={`font-black ${lastOrder.paymentMethod === 'QRIS' ? 'text-emerald-600' : 'text-amber-600'}`}>{lastOrder.status}</span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-slate-400 font-medium">Status Pesanan</span>
+                <span className="font-bold text-blue-600">Menunggu Diproses Admin</span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Detail Pemesan</p>
+              <p className="text-xs font-bold text-slate-800">{lastOrder.name}</p>
+              <p className="text-xs text-slate-500">{lastOrder.phone}</p>
+              <p className="text-xs text-slate-500">{lastOrder.address}</p>
+            </div>
+
+            <div className="border-t border-dashed border-slate-200 pt-4 space-y-2.5">
+              <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Rincian Pesanan</p>
+              {lastOrder.items.map((item: any, idx: number) => (
+                <div key={idx} className="flex justify-between text-xs">
+                  <span className="text-slate-600 font-medium">{item.name} <span className="text-slate-400">x{item.quantity}</span></span>
+                  <span className="font-bold text-slate-800">Rp {(item.price * item.quantity).toLocaleString('id-ID')}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-dashed border-slate-200 pt-4 space-y-2">
+              <div className="flex justify-between text-xs text-slate-500 font-medium">
+                <span>Subtotal</span>
+                <span>Rp {lastOrder.subtotal.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between text-xs text-slate-500 font-medium">
+                <span>Ongkir</span>
+                <span>Rp {lastOrder.shippingCost.toLocaleString('id-ID')}</span>
+              </div>
+              <div className="flex justify-between text-sm font-black text-slate-900 pt-2 border-t border-slate-100">
+                <span>Total</span>
+                <span className="text-orange-600">Rp {lastOrder.total.toLocaleString('id-ID')}</span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition cursor-pointer flex items-center justify-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
+                </svg>
+                <span>Cetak / Simpan Struk</span>
+              </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={startNewOrder}
+                  className="bg-orange-50 text-orange-600 hover:bg-orange-100 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition cursor-pointer"
+                >
+                  Pesan Lagi
+                </button>
+                <Link
+                  href="/"
+                  className="bg-slate-100 text-slate-600 hover:bg-slate-200 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition text-center flex items-center justify-center"
+                >
+                  Ke Beranda
+                </Link>
+              </div>
+            </div>
           </div>
+        </main>
+      )}
 
-          <div className="space-y-3 pt-4 border-t border-slate-100 text-xs">
-            <div className="flex justify-between text-slate-500 font-medium">
-              <span>Subtotal Produk</span>
-              <span className="font-bold text-slate-800">Rp {subtotal.toLocaleString('id-ID')}</span>
-            </div>
-            <div className="flex justify-between text-slate-500 font-medium">
-              <span>Estimasi Ongkir</span>
-              <span className="font-bold text-slate-800">Rp {shippingCost.toLocaleString('id-ID')}</span>
-            </div>
-            <div className="flex justify-between text-sm font-black text-slate-900 pt-2 border-t border-slate-100">
-              <span>Total Pembayaran</span>
-              <span className="text-orange-600">Rp {totalPayment.toLocaleString('id-ID')}</span>
-            </div>
-
-            {/* Tombol WhatsApp Menggunakan Tag <a> Langsung untuk Mem-bypass Cache Redirect */}
-            <a 
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleCheckoutClick}
-              className={`w-full mt-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 text-center block ${
-                cart.length === 0 ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
-              }`}
-            >
-              <span>🚀 Pesan Sekarang via WhatsApp</span>
-            </a>
-          </div>
-        </div>
-      </main>
-
-      <footer className="py-6 text-center text-slate-400 text-xs font-medium bg-white border-t border-slate-100">
+      <footer className="py-6 text-center text-slate-400 text-xs font-medium bg-white border-t border-slate-100 print:hidden">
         &copy; 2026 RisolPro Indonesia. All rights reserved.
       </footer>
     </div>

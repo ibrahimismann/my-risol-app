@@ -30,6 +30,7 @@ interface Order {
 
 type Tab = 'overview' | 'products' | 'orders' | 'customers' | 'settings';
 type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
+type PaymentFilter = 'Semua' | 'COD' | 'QRIS';
 
 const EMPTY_PRODUCT_FORM = {
   name: '',
@@ -82,7 +83,7 @@ export default function SellerDashboardPage() {
     setTimeout(() => setToastMessage(null), 2800);
   };
 
-  // ============= PRODUCTS (Supabase — konten utama yang dikelola admin) =============
+ 
   const [products, setProducts] = useState<DbProduct[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [productSearch, setProductSearch] = useState('');
@@ -96,7 +97,11 @@ export default function SellerDashboardPage() {
   const fetchProducts = async () => {
     setLoadingProducts(true);
     const { data, error } = await supabase.from('products').select('*').order('id', { ascending: true });
-    if (!error) setProducts(data || []);
+    if (error) {
+      showToast('Gagal memuat data produk dari database ❌');
+    } else {
+      setProducts(data || []);
+    }
     setLoadingProducts(false);
   };
 
@@ -188,11 +193,12 @@ export default function SellerDashboardPage() {
     return products.filter((p) => p.name.toLowerCase().includes(q) || p.category?.toLowerCase().includes(q));
   }, [products, productSearch]);
 
-  // ============= ORDERS (Supabase) =============
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [orderSearch, setOrderSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Semua');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('Semua');
   const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all');
   const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
@@ -202,7 +208,11 @@ export default function SellerDashboardPage() {
   const fetchOrders = async () => {
     setLoadingOrders(true);
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-    if (!error) setOrders(data || []);
+    if (error) {
+      showToast('Gagal memuat data pesanan dari database ❌');
+    } else {
+      setOrders(data || []);
+    }
     setLoadingOrders(false);
   };
 
@@ -236,7 +246,7 @@ export default function SellerDashboardPage() {
     setSelectedOrderIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  // 📥 Ekspor data ke file CSV (bisa dibuka di Excel/Google Sheets)
+
   const exportToCsv = (rows: Record<string, any>[], filename: string) => {
     if (rows.length === 0) {
       showToast('Tidak ada data untuk diekspor ⚠️');
@@ -279,11 +289,13 @@ export default function SellerDashboardPage() {
     exportToCsv(
       customers.map((c) => ({
         Nama: c.name,
+        Email: c.email,
         Telepon: c.phone,
         Alamat: c.address,
+        Status: c.registered ? 'Akun Terdaftar' : 'Tamu (Belum Daftar)',
         'Jumlah Order': c.totalOrders,
         'Total Belanja': c.totalSpent,
-        'Order Terakhir': new Date(c.lastOrder).toLocaleDateString('id-ID'),
+        'Order Terakhir': c.lastOrder ? new Date(c.lastOrder).toLocaleDateString('id-ID') : 'Belum pernah order',
       })),
       `pelanggan-risolpro-${new Date().toISOString().slice(0, 10)}.csv`
     );
@@ -310,17 +322,34 @@ export default function SellerDashboardPage() {
   const filteredOrders = useMemo(() => {
     return dateFilteredOrders.filter((o) => {
       const matchStatus = statusFilter === 'Semua' || o.status === statusFilter;
+      const matchPayment = paymentFilter === 'Semua' || (o.payment_method || '').toUpperCase().includes(paymentFilter);
       const q = orderSearch.toLowerCase();
       const matchSearch = !q || o.buyer_name?.toLowerCase().includes(q) || o.phone?.toLowerCase().includes(q) || String(o.id).includes(q);
-      return matchStatus && matchSearch;
+      return matchStatus && matchPayment && matchSearch;
     });
-  }, [dateFilteredOrders, orderSearch, statusFilter]);
+  }, [dateFilteredOrders, orderSearch, statusFilter, paymentFilter]);
+
+  // ============= AKUN PENGGUNA TERDAFTAR (dari localStorage app_users_db) =============
+  // Sumber data pelanggan yang sesungguhnya — semua akun yang pernah daftar lewat /auth,
+  // digabung dengan histori pesanan supaya tab "Pelanggan" benar-benar menunjukkan
+  // siapa saja user asli di sistem, bukan cuma yang kebetulan pernah checkout.
+  const [registeredUsers, setRegisteredUsers] = useState<any[]>([]);
+
+  const fetchRegisteredUsers = () => {
+    try {
+      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+      setRegisteredUsers(Array.isArray(users) ? users : []);
+    } catch (e) {
+      setRegisteredUsers([]);
+    }
+  };
 
   // ============= LOAD DATA AFTER AUTH PASSES =============
   useEffect(() => {
     if (!isChecking) {
       fetchProducts();
       fetchOrders();
+      fetchRegisteredUsers();
     }
   }, [isChecking]);
 
@@ -332,6 +361,14 @@ export default function SellerDashboardPage() {
     const processing = orders.filter((o) => o.status === 'Diproses').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     const avgOrder = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
+
+    // 💳 Rincian berdasarkan metode pembayaran
+    const codOrders = orders.filter((o) => !(o.payment_method || '').toUpperCase().includes('QRIS'));
+    const qrisOrders = orders.filter((o) => (o.payment_method || '').toUpperCase().includes('QRIS'));
+    const codCount = codOrders.length;
+    const qrisCount = qrisOrders.length;
+    const codRevenue = codOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+    const qrisRevenue = qrisOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
 
     const today = new Date();
     const last7Days = Array.from({ length: 7 }).map((_, i) => {
@@ -346,31 +383,82 @@ export default function SellerDashboardPage() {
     });
     const maxRevenue = Math.max(...revenueByDay.map((r) => r.total), 1);
 
-    return { totalOrders, totalRevenue, pending, processing, done, avgOrder, revenueByDay, maxRevenue };
+    return { totalOrders, totalRevenue, pending, processing, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue };
   }, [orders]);
 
   // ============= CUSTOMERS (derived from orders) =============
   const customers = useMemo(() => {
-    const map = new Map<string, { name: string; phone: string; address: string; totalOrders: number; totalSpent: number; lastOrder: string }>();
+    const map = new Map<string, {
+      name: string; email: string; phone: string; address: string;
+      totalOrders: number; totalSpent: number; lastOrder: string | null; registered: boolean;
+    }>();
+
+    // 1) Mulai dari akun yang BENAR-BENAR terdaftar (sumber utama data pelanggan asli)
+    registeredUsers.forEach((u: any) => {
+      const key = (u.phone && u.phone !== '-') ? u.phone : u.email;
+      if (!key) return;
+      map.set(key, {
+        name: u.name || '-',
+        email: u.email || '-',
+        phone: u.phone || '-',
+        address: u.address || '-',
+        totalOrders: 0,
+        totalSpent: 0,
+        lastOrder: null,
+        registered: true,
+      });
+    });
+
+    // 2) Gabungkan dengan histori pesanan (dicocokkan lewat nomor telepon).
+    // Kalau nomornya belum pernah terdaftar (mis. tamu/checkout manual),
+    // tetap dimasukkan sebagai entri terpisah supaya datanya tidak hilang.
     orders.forEach((o) => {
-      const key = o.phone || o.buyer_name;
+      const key = (o.phone && o.phone !== '-') ? o.phone : o.buyer_name;
       const existing = map.get(key);
       if (existing) {
         existing.totalOrders += 1;
         existing.totalSpent += Number(o.total_price || 0);
-        if (new Date(o.created_at) > new Date(existing.lastOrder)) existing.lastOrder = o.created_at;
+        if (!existing.lastOrder || new Date(o.created_at) > new Date(existing.lastOrder)) existing.lastOrder = o.created_at;
+        if (!existing.address || existing.address === '-') existing.address = o.address;
       } else {
-        map.set(key, { name: o.buyer_name, phone: o.phone, address: o.address, totalOrders: 1, totalSpent: Number(o.total_price || 0), lastOrder: o.created_at });
+        map.set(key, {
+          name: o.buyer_name,
+          email: '-',
+          phone: o.phone,
+          address: o.address,
+          totalOrders: 1,
+          totalSpent: Number(o.total_price || 0),
+          lastOrder: o.created_at,
+          registered: false,
+        });
       }
     });
+
     return Array.from(map.values()).sort((a, b) => b.totalSpent - a.totalSpent);
-  }, [orders]);
+  }, [orders, registeredUsers]);
+
+  // Riwayat pesanan milik satu pelanggan tertentu (dipakai di modal detail pelanggan)
+  const getCustomerOrders = (phone: string) => {
+    if (!phone || phone === '-') return [];
+    return orders
+      .filter((o) => o.phone === phone)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  };
+
+  const [viewingCustomer, setViewingCustomer] = useState<{ name: string; email: string; phone: string; address: string; totalOrders: number; totalSpent: number; lastOrder: string | null; registered: boolean } | null>(null);
 
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
+
+  const paymentBadgeClass = (method: string) => {
+    if ((method || '').toUpperCase().includes('QRIS')) return 'bg-violet-50 text-violet-600 border border-violet-100';
+    return 'bg-sky-50 text-sky-600 border border-sky-100';
+  };
+
+  const paymentIcon = (method: string) => ((method || '').toUpperCase().includes('QRIS') ? '📱' : '💵');
 
   // ============= PENCARIAN GLOBAL (produk + pesanan + pelanggan) =============
   const [globalSearch, setGlobalSearch] = useState('');
@@ -586,7 +674,7 @@ export default function SellerDashboardPage() {
                         </div>
                       )}
                     </>
-                  )}
+                  )}  
                 </div>
               </>
             )}
@@ -666,7 +754,6 @@ export default function SellerDashboardPage() {
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </button>
-
             {showProfileMenu && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setShowProfileMenu(false)}></div>
@@ -711,8 +798,8 @@ export default function SellerDashboardPage() {
                 <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]"></div>
                 <div className="relative">
                   <p className="text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Selamat Datang Kembali</p>
-                  <h3 className="text-2xl md:text-3xl font-black mb-2">{adminSession?.name || 'Admin RisolPro'} 👋</h3>
-                  <p className="text-orange-100 text-xs md:text-sm font-medium max-w-lg">Berikut ringkasan performa toko RisolPro hari ini. Pantau pesanan, produk, dan pelanggan secara real-time.</p>
+                  <h3 className="text-2xl md:text-3xl font-black mb-2">{adminSession?.name || 'Admin RisolPro'}</h3>
+                  <p className="text-orange-100 text-xs md:text-sm font-medium max-w-lg">Berikut ringkasan performa toko RisolPro per-hari ini. Pantau pesanan, produk, dan pelanggan secara real-time.</p>
                 </div>
               </div>
 
@@ -789,6 +876,29 @@ export default function SellerDashboardPage() {
                     </div>
                   </div>
                   <button onClick={() => setActiveTab('orders')} className="w-full mt-6 text-xs font-black text-orange-600 bg-orange-50 hover:bg-orange-100 py-3 rounded-2xl transition cursor-pointer">Kelola Semua Pesanan &rarr;</button>
+                </div>
+              </div>
+
+              {/* 💳 Rincian Metode Pembayaran */}
+              <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-100 shadow-sm">
+                <h4 className="font-black text-slate-900 text-sm mb-6">Rincian Metode Pembayaran</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-sky-50 border border-sky-100">
+                    <span className="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center text-lg shrink-0">💵</span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-sky-700">COD (Bayar di Tempat)</p>
+                      <p className="text-lg font-black text-slate-900">{stats.codCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
+                      <p className="text-[11px] font-bold text-sky-600">Rp {stats.codRevenue.toLocaleString('id-ID')}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-violet-50 border border-violet-100">
+                    <span className="w-11 h-11 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center text-lg shrink-0">📱</span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-violet-700">QRIS</p>
+                      <p className="text-lg font-black text-slate-900">{stats.qrisCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
+                      <p className="text-[11px] font-bold text-violet-600">Rp {stats.qrisRevenue.toLocaleString('id-ID')}</p>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -917,6 +1027,15 @@ export default function SellerDashboardPage() {
                 </div>
               </div>
 
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mr-1">Metode Bayar:</span>
+                {(['Semua', 'COD', 'QRIS'] as PaymentFilter[]).map((p) => (
+                  <button key={p} onClick={() => setPaymentFilter(p)} className={`px-3.5 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap transition cursor-pointer ${paymentFilter === p ? 'bg-orange-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>
+                    {p === 'COD' ? '💵 COD' : p === 'QRIS' ? '📱 QRIS' : p}
+                  </button>
+                ))}
+              </div>
+
               {/* Bar aksi massal — muncul saat ada pesanan yang dicentang */}
               {selectedOrderIds.length > 0 && (
                 <div className="flex items-center justify-between gap-3 bg-slate-900 text-white rounded-2xl px-5 py-3.5 flex-wrap">
@@ -945,7 +1064,7 @@ export default function SellerDashboardPage() {
                               className="rounded cursor-pointer"
                             />
                           </th>
-                          <th className="px-6 py-3.5">ID</th><th className="px-6 py-3.5">Pemesan</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Total</th><th className="px-6 py-3.5">Tanggal</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5"></th>
+                          <th className="px-6 py-3.5">ID</th><th className="px-6 py-3.5">Pemesan</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Bayar</th><th className="px-6 py-3.5">Total</th><th className="px-6 py-3.5">Tanggal</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -957,6 +1076,11 @@ export default function SellerDashboardPage() {
                             <td className="px-6 py-4 font-black text-slate-900">#{o.id}</td>
                             <td className="px-6 py-4 font-bold text-slate-700">{o.buyer_name}</td>
                             <td className="px-6 py-4 text-slate-500 font-medium">{o.phone}</td>
+                            <td className="px-6 py-4">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap ${paymentBadgeClass(o.payment_method)}`}>
+                                {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                              </span>
+                            </td>
                             <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
                             <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</td>
                             <td className="px-6 py-4">
@@ -973,7 +1097,7 @@ export default function SellerDashboardPage() {
                             </td>
                           </tr>
                         ))}
-                        {filteredOrders.length === 0 && (<tr><td colSpan={8} className="px-6 py-16 text-center text-slate-400 font-medium">Tidak ada pesanan yang cocok.</td></tr>)}
+                        {filteredOrders.length === 0 && (<tr><td colSpan={9} className="px-6 py-16 text-center text-slate-400 font-medium">Tidak ada pesanan yang cocok.</td></tr>)}
                       </tbody>
                     </table>
                   </div>
@@ -991,31 +1115,36 @@ export default function SellerDashboardPage() {
                   Ekspor CSV
                 </button>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{customers.length}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Total Pelanggan Unik</p></div>
-                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{customers[0]?.name || '-'}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Pelanggan Teratas</p></div>
-                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{customers.length ? Math.round((stats.totalOrders / customers.length) * 10) / 10 : 0}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Rata-rata Order/Pelanggan</p></div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{registeredUsers.length}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Akun Terdaftar</p></div>
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{customers.filter((c) => c.totalOrders > 0).length}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Sudah Pernah Order</p></div>
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900">{customers.filter((c) => c.registered && c.totalOrders === 0).length}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Belum Pernah Order</p></div>
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900 truncate">{customers[0]?.name || '-'}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Pelanggan Teratas</p></div>
               </div>
 
               <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
-                    <thead><tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50"><th className="px-6 py-3.5">Pelanggan</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Alamat</th><th className="px-6 py-3.5">Jumlah Order</th><th className="px-6 py-3.5">Total Belanja</th><th className="px-6 py-3.5">Order Terakhir</th></tr></thead>
+                    <thead><tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50"><th className="px-6 py-3.5">Pelanggan</th><th className="px-6 py-3.5">Email</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5">Jumlah Order</th><th className="px-6 py-3.5">Total Belanja</th></tr></thead>
                     <tbody>
                       {customers.map((c, i) => (
-                        <tr key={i} className="border-t border-slate-50 hover:bg-slate-50/60 transition">
+                        <tr key={i} onClick={() => setViewingCustomer(c)} className="border-t border-slate-50 hover:bg-slate-50/60 transition cursor-pointer">
                           <td className="px-6 py-4 flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 font-black flex items-center justify-center text-[10px] shrink-0">{c.name ? c.name.charAt(0).toUpperCase() : '?'}</div>
                             <span className="font-bold text-slate-800">{c.name}</span>
                           </td>
+                          <td className="px-6 py-4 text-slate-500 font-medium truncate max-w-[160px]">{c.email}</td>
                           <td className="px-6 py-4 text-slate-500 font-medium">{c.phone}</td>
-                          <td className="px-6 py-4 text-slate-500 font-medium max-w-[220px] truncate" title={c.address}>{c.address}</td>
+                          <td className="px-6 py-4">
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${c.registered ? 'bg-emerald-50 text-emerald-600 border border-emerald-100' : 'bg-slate-100 text-slate-500 border border-slate-200'}`}>
+                              {c.registered ? 'Terdaftar' : 'Tamu'}
+                            </span>
+                          </td>
                           <td className="px-6 py-4 font-black text-slate-900">{c.totalOrders}</td>
                           <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {c.totalSpent.toLocaleString('id-ID')}</td>
-                          <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(c.lastOrder).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
                         </tr>
                       ))}
-                      {customers.length === 0 && (<tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400 font-medium">Belum ada data pelanggan.</td></tr>)}
+                      {customers.length === 0 && (<tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400 font-medium">Belum ada data pelanggan. Data akan muncul otomatis begitu ada user yang mendaftar atau melakukan pemesanan.</td></tr>)}
                     </tbody>
                   </table>
                 </div>
@@ -1154,7 +1283,9 @@ export default function SellerDashboardPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
-                  <p className="text-xs font-bold text-slate-800">{viewingOrder.payment_method}</p>
+                  <span className={`inline-block px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
+                    {paymentIcon(viewingOrder.payment_method)} {(viewingOrder.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                  </span>
                 </div>
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Tanggal Pesan</p>
@@ -1195,6 +1326,97 @@ export default function SellerDashboardPage() {
                   Hubungi Pelanggan via WhatsApp
                 </a>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: DETAIL PELANGGAN & RIWAYAT PESANANNYA ============= */}
+      {viewingCustomer && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 sticky top-0 bg-white z-10">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-orange-100 text-orange-600 font-black flex items-center justify-center text-sm shrink-0">
+                  {viewingCustomer.name ? viewingCustomer.name.charAt(0).toUpperCase() : '?'}
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 text-sm">{viewingCustomer.name}</h3>
+                  <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-black ${viewingCustomer.registered ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'}`}>
+                    {viewingCustomer.registered ? 'Akun Terdaftar' : 'Tamu'}
+                  </span>
+                </div>
+              </div>
+              <button onClick={() => setViewingCustomer(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Email</p>
+                  <p className="text-xs font-bold text-slate-800 truncate">{viewingCustomer.email}</p>
+                </div>
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Telepon</p>
+                  <p className="text-xs font-bold text-slate-800">{viewingCustomer.phone}</p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Alamat</p>
+                <p className="text-xs font-medium text-slate-700 leading-relaxed">{viewingCustomer.address}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-gradient-to-br from-orange-50 to-amber-50 p-3.5 rounded-2xl border border-orange-100 text-center">
+                  <p className="text-lg font-black text-orange-600">{viewingCustomer.totalOrders}</p>
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-orange-800/70 mt-0.5">Total Order</p>
+                </div>
+                <div className="bg-gradient-to-br from-orange-50 to-amber-50 p-3.5 rounded-2xl border border-orange-100 text-center">
+                  <p className="text-lg font-black text-orange-600">Rp {viewingCustomer.totalSpent.toLocaleString('id-ID')}</p>
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-orange-800/70 mt-0.5">Total Belanja</p>
+                </div>
+              </div>
+
+              {viewingCustomer.phone && viewingCustomer.phone !== '-' && (
+                <a
+                  href={`https://wa.me/${viewingCustomer.phone.replace(/\D/g, '').replace(/^0/, '62')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 w-full py-2.5 rounded-2xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 text-xs font-black transition"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                    <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.362 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0122 16.92z" />
+                  </svg>
+                  Hubungi via WhatsApp
+                </a>
+              )}
+
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Riwayat Pesanan</p>
+                <div className="space-y-2 max-h-56 overflow-y-auto">
+                  {getCustomerOrders(viewingCustomer.phone).length === 0 ? (
+                    <p className="text-center text-xs text-slate-400 font-medium py-6">Belum ada riwayat pesanan.</p>
+                  ) : (
+                    getCustomerOrders(viewingCustomer.phone).map((o) => (
+                      <button
+                        key={o.id}
+                        onClick={() => { setViewingOrder(o); setViewingCustomer(null); }}
+                        className="w-full flex items-center justify-between gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-100 hover:border-orange-200 transition text-left cursor-pointer"
+                      >
+                        <div>
+                          <p className="text-xs font-bold text-slate-800">#ORD-{o.id}</p>
+                          <p className="text-[10px] text-slate-400 font-medium">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-xs font-black text-orange-600">Rp {Number(o.total_price).toLocaleString('id-ID')}</p>
+                          <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${statusBadgeClass(o.status)}`}>{o.status}</span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
           </div>
         </div>

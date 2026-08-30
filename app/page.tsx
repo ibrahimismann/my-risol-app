@@ -35,33 +35,52 @@ export default function Home() {
   // Ref untuk container slider menu horizontal
   const sliderRef = useRef<HTMLDivElement>(null);
 
+  // 🔑 Kunci localStorage keranjang dibuat unik per akun (berdasarkan email),
+  // supaya keranjang tiap user benar-benar terpisah. Kalau tidak ada sesi
+  // login, tidak ada kunci yang valid (memang keranjang hanya untuk user login).
+  const getCartKey = (session: any) => (session?.email ? `cart_${session.email}` : null);
+
   useEffect(() => {
     setIsMounted(true);
     const session = localStorage.getItem("user_session");
+    let parsedSession: any = null;
     if (session) {
-      setUserSession(JSON.parse(session));
+      parsedSession = JSON.parse(session);
+      setUserSession(parsedSession);
     } else {
       setUserSession(null);
     }
 
-    const savedCart = localStorage.getItem('cart');
-    if (savedCart) {
-      try {
-        setCart(JSON.parse(savedCart));
-      } catch (e) {
+    // 🛒 Muat keranjang milik user ini saja, dari kunci khusus akunnya.
+    const cartKey = getCartKey(parsedSession);
+    if (cartKey) {
+      const savedCart = localStorage.getItem(cartKey);
+      if (savedCart) {
+        try {
+          setCart(JSON.parse(savedCart));
+        } catch (e) {
+          setCart([]);
+        }
+      } else {
         setCart([]);
       }
+    } else {
+      setCart([]);
     }
 
     // 👋 Ucapan selamat datang setelah user berhasil login (flag diset dari halaman /auth)
     const justLoggedInName = localStorage.getItem('just_logged_in');
     if (justLoggedInName) {
-      showToast(`Selamat datang kembali, ${justLoggedInName}! 👋`);
+      showToast(`Hi RisolFriend!, ${justLoggedInName}! 👋`);
       localStorage.removeItem('just_logged_in');
     }
   }, []);
 
   const handleLogout = () => {
+    // Catatan: keranjang milik user ini SENGAJA TIDAK dihapus, supaya kalau
+    // dia login lagi nanti, semua barang yang tadinya sudah dimasukkan tetap ada.
+    // Karena kuncinya sudah per-akun (cart_<email>), tidak akan tercampur
+    // dengan keranjang akun lain sama sekali.
     localStorage.removeItem("user_session");
     setUserSession(null);
     setShowProfileDropdown(false);
@@ -94,7 +113,7 @@ export default function Home() {
       price: 3000, 
       priceFormatted: 'Rp 3.000', 
       desc: 'Isi ayam suwir melimpah dengan bumbu cabai rawit super pedas nampol khusus pecinta tantangan rasa.', 
-      badge: 'Pedas Favorit 🌶️',
+      badge: 'Pedas Favorit',
       image: 'https://images.unsplash.com/photo-1541529086526-db283c563270?auto=format&fit=crop&w=800&q=80',
       category: 'Pedas'
     },
@@ -104,7 +123,7 @@ export default function Home() {
       price: 2500, 
       priceFormatted: 'Rp 2.500', 
       desc: 'Isi wortel dan kentang segar pilihan dengan balutan bumbu rempah tradisional yang kaya gizi dan serat.', 
-      badge: 'Sehat & Gurih 🌱',
+      badge: 'Sehat & Gurih',
       image: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=800&q=80',
       category: 'Sehat'
     },
@@ -114,7 +133,7 @@ export default function Home() {
       price: 4000, 
       priceFormatted: 'Rp 4.000', 
       desc: 'Lelehan keju mozzarella super stretchy di dalam balutan kulit risol garing yang gurih bikin ketagihan.', 
-      badge: 'Cheesy 🧀',
+      badge: 'Cheesy',
       image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80',
       category: 'Gurih'
     },
@@ -124,7 +143,7 @@ export default function Home() {
       price: 3000, 
       priceFormatted: 'Rp 3.000', 
       desc: 'Klasik otentik dengan isian ragout ayam cincang lembut, wortel, dan susu creamy beraroma pala.', 
-      badge: 'Classic 🏛️',
+      badge: 'Classic',
       image: 'https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=800&q=80',
       category: 'Gurih'
     },
@@ -134,7 +153,7 @@ export default function Home() {
       price: 3500, 
       priceFormatted: 'Rp 3.500', 
       desc: 'Potongan sosis sapi premium dipadu saus lada hitam (blackpepper) pekat yang hangat di tenggorokan.', 
-      badge: 'New 🌟',
+      badge: 'New',
       image: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=800&q=80',
       category: 'Pedas'
     },
@@ -144,7 +163,7 @@ export default function Home() {
       price: 2500, 
       priceFormatted: 'Rp 2.500', 
       desc: 'Camilan manis berisi selai cokelat belgian tebal yang langsung meleleh lumer ketika digigit hangat.', 
-      badge: 'Sweet 🍫',
+      badge: 'Sweet',
       image: 'https://images.unsplash.com/photo-1606313564200-e75d5e30476c?auto=format&fit=crop&w=800&q=80',
       category: 'Manis'
     },
@@ -154,7 +173,7 @@ export default function Home() {
       price: 3000, 
       priceFormatted: 'Rp 3.000', 
       desc: 'Paduan abon sapi pilihan dengan sentuhan rasa gurih, manis, dan sedikit pedas yang pas di lidah.', 
-      badge: 'Favorit ✨',
+      badge: 'Favorit',
       image: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=80',
       category: 'Gurih'
     },
@@ -164,7 +183,7 @@ export default function Home() {
       price: 4000, 
       priceFormatted: 'Rp 4.000', 
       desc: 'Daging ikan tuna suwir berkualitas tinggi dicampur saus mayo pedas gurih ala western.', 
-      badge: 'Premium 🐟',
+      badge: 'Premium',
       image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=800&q=80',
       category: 'Pedas'
     },
@@ -174,14 +193,13 @@ export default function Home() {
       price: 3500, 
       priceFormatted: 'Rp 3.500', 
       desc: 'Tumisan jamur champignon segar dengan saus krim jamur gurih kaya rasa khusus vegetarian.', 
-      badge: 'Healthy 🍄',
+      badge: 'Healthy',
       image: 'https://images.unsplash.com/photo-1543339308-43e59d6b73a6?auto=format&fit=crop&w=800&q=80',
       category: 'Sehat'
     },
   ];
 
-  // 📦 Produk yang benar-benar tampil di beranda — diambil dari Supabase,
-  // dan dikelola penuh (tambah/ubah/hapus) lewat Dashboard Admin.
+
   const [products, setProducts] = useState<Product[]>(FALLBACK_PRODUCTS);
   const [productsLoading, setProductsLoading] = useState(true);
 
@@ -192,19 +210,24 @@ export default function Home() {
       .order('id', { ascending: true });
 
     if (!error && data && data.length > 0) {
-      const mapped: Product[] = data.map((row: any) => ({
-        id: row.id,
-        name: row.name,
-        price: row.price,
-        priceFormatted: `Rp ${Number(row.price).toLocaleString('id-ID')}`,
-        desc: row.description || '',
-        badge: row.badge || '',
-        image: row.image || '',
-        category: row.category || 'Gurih',
-      }));
+      // 👁️ Hanya tampilkan produk yang aktif (is_active tidak di-set ke false).
+      // Ini membuat tombol "Sembunyikan dari beranda" di Dashboard Admin benar-benar
+      // berfungsi — produk yang disembunyikan admin tidak akan muncul di sini.
+      const mapped: Product[] = data
+        .filter((row: any) => row.is_active !== false)
+        .map((row: any) => ({
+          id: row.id,
+          name: row.name,
+          price: row.price,
+          priceFormatted: `Rp ${Number(row.price).toLocaleString('id-ID')}`,
+          desc: row.description || '',
+          badge: row.badge || '',
+          image: row.image || '',
+          category: row.category || 'Gurih',
+        }));
       setProducts(mapped);
     }
-    // Jika tabel kosong / gagal fetch, biarkan FALLBACK_PRODUCTS tetap tampil
+
     setProductsLoading(false);
   };
 
@@ -228,7 +251,6 @@ export default function Home() {
   };
 
   const addToCart = (product: Product) => {
-    // 🔒 User wajib login/daftar dulu sebelum bisa menambahkan barang ke keranjang
     if (!userSession) {
       showToast('Silakan masuk atau daftar dulu untuk mulai berbelanja 🔒');
       setTimeout(() => {
@@ -247,11 +269,12 @@ export default function Home() {
       } else {
         updatedCart = [...prevCart, { ...product, quantity: 1 }];
       }
-      localStorage.setItem('cart', JSON.stringify(updatedCart));
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
       return updatedCart;
     });
 
-    showToast(`Yey! ${product.name} berhasil masuk keranjang! 🛒✨`);
+    showToast(`Yey! ${product.name} berhasil masuk keranjang! 🛒`);
   };
 
   const updateQuantity = (id: number, delta: number) => {
@@ -264,7 +287,8 @@ export default function Home() {
         return item;
       }).filter(Boolean) as CartItem[];
 
-      localStorage.setItem('cart', JSON.stringify(updatedCart));
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
       return updatedCart;
     });
   };
@@ -272,13 +296,10 @@ export default function Home() {
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  // 🔗 Navigasi ke checkout — SEBELUM pindah halaman, paksa tulis ulang cart
-  // ke localStorage terlebih dahulu (bukan cuma mengandalkan hasil setCart
-  // sebelumnya) sebagai jaring pengaman kalau ada delay/penulisan yang belum
-  // sempat tersimpan, lalu baru navigasi terprogram (bukan <Link> pasif).
   const goToCheckout = () => {
     try {
-      localStorage.setItem('cart', JSON.stringify(cart));
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify(cart));
     } catch (e) {}
     router.push('/checkout');
   };
@@ -462,12 +483,12 @@ export default function Home() {
       <div className="relative bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900 py-2.5 overflow-hidden whitespace-nowrap shadow-inner flex items-center border-b border-orange-500/20">
         <div className="inline-block animate-marquee font-black text-xs md:text-sm tracking-wide">
           <span> Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
-          <span className="mx-16"> Layanan Pesan Antar Cepat & Digoreng Dadakan Setiap Hari! 🥟</span>
+          <span className="mx-16">🔥 Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
+          <span className="mx-16"> Layanan Pesan Antar Cepat & Digoreng Dadakan Setiap Hari!</span>
         </div>
         <div className="inline-block animate-marquee2 font-black text-xs md:text-sm tracking-wide absolute">
           <span>Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">🔥 Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat! 🥤</span>
+          <span className="mx-16">🔥 Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat! </span>
           <span className="mx-16">Layanan Pesan Antar Cepat & Digoreng Dadakan Setiap Hari!</span>
         </div>
       </div>
@@ -569,7 +590,7 @@ export default function Home() {
                   : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
               }`}
             >
-              {cat === 'Semua' ? '✨ Semua (10)' : cat === 'Gurih' ? '🧀 Gurih' : cat === 'Pedas' ? '🌶️ Pedas' : cat === 'Sehat' ? '🌱 Sehat' : '🍫 Manis'}
+              {cat === 'Semua' ? 'Semua (10)' : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? ' Pedas' : cat === 'Sehat' ? ' Sehat' : ' Manis'}
             </button>
           ))}
         </div>
@@ -1108,7 +1129,6 @@ export default function Home() {
 
         <div className="relative max-w-7xl mx-auto pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <p className="text-slate-500 text-xs font-medium">&copy; 2026 RisolPro Indonesia. All rights reserved.</p>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-slate-600 bg-white/5 px-3 py-1.5 rounded-full border border-white/10">Built with Next.js & Tailwind CSS</span>
         </div>
       </footer>
 
