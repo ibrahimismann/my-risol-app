@@ -250,74 +250,71 @@ export default function CheckoutPage() {
     setIsSubmittingOrder(true);
     setQrisPollingError(false);
 
-    try {
-      const { data, error } = await supabase
-        .from('orders')
-        .insert({
-          buyer_name: userData.name || '-',
-          phone: userData.phone || '-',
-          address: userData.address || '-',
-          payment_method: 'QRIS',
-          total_price: totalPayment,
-          status: 'Pending',
-          payment_verified: false,
-        })
-        .select()
-        .single();
+    // Simpan data pesanan di localStorage — belum masuk DB.
+    // Data baru akan dimasukkan ke DB oleh admin setelah pembayaran terverifikasi.
+    const tempOrderId = `QRIS-${Date.now()}`;
+    const pendingData = {
+      tempOrderId,
+      buyer_name: userData.name || '-',
+      phone: userData.phone || '-',
+      address: userData.address || '-',
+      payment_method: 'QRIS',
+      total_price: totalPayment,
+      items: cart.map((item) => ({ ...item })),
+      subtotal,
+      shippingCost,
+      created_at: new Date().toISOString(),
+    };
+    localStorage.setItem('qris_pending_order', JSON.stringify(pendingData));
 
-      if (error || !data) {
-        console.error('Gagal membuat pesanan QRIS:', error);
-        alert('Gagal membuat pesanan. Silakan coba lagi.');
-        setIsSubmittingOrder(false);
-        return;
-      }
-
-      setPendingOrderId(data.id);
-      setCheckoutStage('qris_waiting');
-    } catch (err) {
-      console.error('Gagal membuat pesanan QRIS:', err);
-      alert('Terjadi kesalahan sistem.');
-    }
-
+    setPendingOrderId(tempOrderId);
+    setCheckoutStage('qris_waiting');
     setIsSubmittingOrder(false);
   };
 
   useEffect(() => {
     if (checkoutStage !== 'qris_waiting' || !pendingOrderId) return;
 
+    // Ambil data pending dari localStorage
+    const stored = localStorage.getItem('qris_pending_order');
+    if (!stored) return;
+    const pendingData = JSON.parse(stored);
+
     const interval = setInterval(async () => {
+      // Cek apakah admin sudah membuat pesanan di DB dengan nomor HP yang sama & payment_verified = true
       const { data, error } = await supabase
         .from('orders')
-        .select('payment_verified, status')
-        .eq('id', pendingOrderId)
+        .select('id, payment_verified, status')
+        .eq('phone', pendingData.phone)
+        .eq('payment_verified', true)
+        .eq('total_price', pendingData.total_price)
+        .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
+        .order('created_at', { ascending: false })
+        .limit(1)
         .single();
 
-      if (error) {
-        setQrisPollingError(true);
+      if (error || !data) {
+        // Belum ada konfirmasi dari admin — terus polling
+        setQrisPollingError(false);
         return;
       }
       setQrisPollingError(false);
 
-      if (data?.payment_verified) {
-        clearInterval(interval);
-        setLastOrder(buildReceiptData(pendingOrderId, 'QRIS', 'Lunas — Terverifikasi Admin ✅'));
-        const cartKey = getCartKey();
-        if (cartKey) localStorage.removeItem(cartKey);
-        setCheckoutStage('receipt');
-      }
+      // Admin sudah konfirmasi — pesanan masuk ke DB!
+      clearInterval(interval);
+      setLastOrder(buildReceiptData(data.id, 'QRIS', 'Lunas — Terverifikasi Admin'));
+      const cartKey = getCartKey();
+      if (cartKey) localStorage.removeItem(cartKey);
+      localStorage.removeItem('qris_pending_order');
+      setCheckoutStage('receipt');
     }, 3000);
 
     return () => clearInterval(interval);
   }, [checkoutStage, pendingOrderId]);
 
   const cancelQrisPayment = async () => {
-    if (pendingOrderId) {
-      try {
-        await supabase.from('orders').delete().eq('id', pendingOrderId).eq('payment_verified', false);
-      } catch (err) {
-        console.error('Gagal membatalkan pesanan:', err);
-      }
-    }
+    // Hapus data pending dari localStorage (belum ada di DB)
+    localStorage.removeItem('qris_pending_order');
     setPendingOrderId(null);
     setCheckoutStage('form');
   };
@@ -675,6 +672,27 @@ export default function CheckoutPage() {
               </h2>
               <p className="text-xs text-slate-500 font-medium">Simpan atau screenshot struk ini sebagai bukti pemesanan.</p>
             </div>
+
+            {/* Notifikasi Kelola Pesanan */}
+            <Link
+              href="/orders"
+              className="block bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-2xl p-4 transition-all duration-200 shadow-lg shadow-orange-500/20 hover:shadow-xl hover:shadow-orange-500/30 hover:scale-[1.01] cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path>
+                  </svg>
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-black">Kelola Pesanan Anda</p>
+                  <p className="text-[10px] text-white/80 font-medium mt-0.5">Klik di sini untuk melihat status, memperbarui, atau membatalkan pesanan Anda.</p>
+                </div>
+                <svg className="w-4 h-4 text-white/70 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"></path>
+                </svg>
+              </div>
+            </Link>
 
             {lastOrder.paymentMethod === 'QRIS' ? (
               <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex items-start gap-3">

@@ -205,6 +205,83 @@ export default function SellerDashboardPage() {
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
 
+  // ============= DELETE ORDER =============
+  const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
+  const [deleteOrderTarget, setDeleteOrderTarget] = useState<Order | null>(null);
+
+  const confirmDeleteOrder = async () => {
+    if (!deleteOrderTarget) return;
+    setDeletingOrderId(deleteOrderTarget.id);
+    const { error } = await supabase.from('orders').delete().eq('id', deleteOrderTarget.id);
+    if (error) {
+      showToast('Gagal menghapus pesanan');
+    } else {
+      setOrders((prev) => prev.filter((o) => o.id !== deleteOrderTarget.id));
+      setViewingOrder(null);
+      showToast('Pesanan berhasil dihapus');
+    }
+    setDeletingOrderId(null);
+    setDeleteOrderTarget(null);
+  };
+
+  // ============= DELETE CUSTOMER =============
+  const [deletingCustomerPhone, setDeletingCustomerPhone] = useState<string | null>(null);
+  const [deleteCustomerTarget, setDeleteCustomerTarget] = useState<{ name: string; phone: string } | null>(null);
+
+  const confirmDeleteCustomer = async () => {
+    if (!deleteCustomerTarget) return;
+    setDeletingCustomerPhone(deleteCustomerTarget.phone);
+    // Hapus semua pesanan milik pelanggan ini dari Supabase
+    const { error } = await supabase.from('orders').delete().eq('phone', deleteCustomerTarget.phone);
+    // Hapus dari localStorage (registeredUsers) juga
+    try {
+      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+      const filtered = Array.isArray(users) ? users.filter((u: any) => u.phone !== deleteCustomerTarget.phone) : [];
+      localStorage.setItem('app_users_db', JSON.stringify(filtered));
+      setRegisteredUsers(filtered);
+    } catch {}
+    if (error) {
+      showToast('Gagal menghapus data pelanggan');
+    } else {
+      setOrders((prev) => prev.filter((o) => o.phone !== deleteCustomerTarget.phone));
+      setViewingCustomer(null);
+      showToast(`Data pelanggan "${deleteCustomerTarget.name}" berhasil dihapus`);
+    }
+    setDeletingCustomerPhone(null);
+    setDeleteCustomerTarget(null);
+  };
+
+  // ============= SELECT & BULK DELETE CUSTOMERS =============
+  const [selectedCustomerPhones, setSelectedCustomerPhones] = useState<string[]>([]);
+  const [bulkDeletingCustomers, setBulkDeletingCustomers] = useState(false);
+  const [showBulkDeleteCustomersConfirm, setShowBulkDeleteCustomersConfirm] = useState(false);
+
+  const toggleSelectCustomer = (phone: string) => {
+    setSelectedCustomerPhones((prev) => (prev.includes(phone) ? prev.filter((p) => p !== phone) : [...prev, phone]));
+  };
+
+  const bulkDeleteCustomers = async () => {
+    if (selectedCustomerPhones.length === 0) return;
+    setBulkDeletingCustomers(true);
+    const { error } = await supabase.from('orders').delete().in('phone', selectedCustomerPhones);
+    // Hapus dari localStorage juga
+    try {
+      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+      const filtered = Array.isArray(users) ? users.filter((u: any) => !selectedCustomerPhones.includes(u.phone)) : [];
+      localStorage.setItem('app_users_db', JSON.stringify(filtered));
+      setRegisteredUsers(filtered);
+    } catch {}
+    if (error) {
+      showToast('Gagal menghapus pelanggan terpilih');
+    } else {
+      setOrders((prev) => prev.filter((o) => !selectedCustomerPhones.includes(o.phone)));
+      showToast(`${selectedCustomerPhones.length} pelanggan berhasil dihapus`);
+      setSelectedCustomerPhones([]);
+    }
+    setBulkDeletingCustomers(false);
+    setShowBulkDeleteCustomersConfirm(false);
+  };
+
   const fetchOrders = async () => {
     setLoadingOrders(true);
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
@@ -224,6 +301,22 @@ export default function SellerDashboardPage() {
     } else {
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
       showToast(`Status pesanan #ORD-${id} diperbarui menjadi "${newStatus}" ✅`);
+      // Simpan notifikasi ke localStorage untuk user yang punya pesanan
+      const updatedOrder = orders.find((o) => o.id === id);
+      if (updatedOrder?.phone) {
+        const notifKey = `notifications_${updatedOrder.phone}`;
+        const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
+        const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
+        existing.unshift({
+          id: Date.now(),
+          orderId: id,
+          message: `Pesanan #ORD-${id} ${statusText}!`,
+          status: newStatus,
+          read: false,
+          createdAt: new Date().toISOString(),
+        });
+        localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+      }
     }
     setUpdatingOrderId(null);
   };
@@ -237,6 +330,24 @@ export default function SellerDashboardPage() {
     } else {
       setOrders((prev) => prev.map((o) => (selectedOrderIds.includes(o.id) ? { ...o, status: newStatus } : o)));
       showToast(`${selectedOrderIds.length} pesanan diperbarui menjadi "${newStatus}" ✅`);
+      // Simpan notifikasi untuk setiap pesanan yang di-update
+      const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
+      selectedOrderIds.forEach((orderId) => {
+        const order = orders.find((o) => o.id === orderId);
+        if (order?.phone) {
+          const notifKey = `notifications_${order.phone}`;
+          const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
+          existing.unshift({
+            id: Date.now() + orderId,
+            orderId,
+            message: `Pesanan #ORD-${orderId} ${statusText}!`,
+            status: newStatus,
+            read: false,
+            createdAt: new Date().toISOString(),
+          });
+          localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+        }
+      });
       setSelectedOrderIds([]);
     }
     setBulkUpdating(false);
@@ -244,6 +355,25 @@ export default function SellerDashboardPage() {
 
   const toggleSelectOrder = (id: number) => {
     setSelectedOrderIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  // ============= BULK DELETE ORDERS =============
+  const [bulkDeletingOrders, setBulkDeletingOrders] = useState(false);
+  const [showBulkDeleteOrdersConfirm, setShowBulkDeleteOrdersConfirm] = useState(false);
+
+  const bulkDeleteOrders = async () => {
+    if (selectedOrderIds.length === 0) return;
+    setBulkDeletingOrders(true);
+    const { error } = await supabase.from('orders').delete().in('id', selectedOrderIds);
+    if (error) {
+      showToast('Gagal menghapus pesanan terpilih');
+    } else {
+      setOrders((prev) => prev.filter((o) => !selectedOrderIds.includes(o.id)));
+      showToast(`${selectedOrderIds.length} pesanan berhasil dihapus`);
+      setSelectedOrderIds([]);
+    }
+    setBulkDeletingOrders(false);
+    setShowBulkDeleteOrdersConfirm(false);
   };
 
 
@@ -458,7 +588,22 @@ export default function SellerDashboardPage() {
     return 'bg-sky-50 text-sky-600 border border-sky-100';
   };
 
-  const paymentIcon = (method: string) => ((method || '').toUpperCase().includes('QRIS') ? '📱' : '💵');
+  const paymentIcon = (method: string) => {
+    const isQris = ((method || '').toUpperCase().includes('QRIS'));
+    return isQris ? (
+      <span className="w-4 h-4 rounded bg-orange-500 text-white flex items-center justify-center shrink-0">
+        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
+        </svg>
+      </span>
+    ) : (
+      <span className="w-4 h-4 rounded bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
+        </svg>
+      </span>
+    );
+  };
 
   // ============= PENCARIAN GLOBAL (produk + pesanan + pelanggan) =============
   const [globalSearch, setGlobalSearch] = useState('');
@@ -884,7 +1029,11 @@ export default function SellerDashboardPage() {
                 <h4 className="font-black text-slate-900 text-sm mb-6">Rincian Metode Pembayaran</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="flex items-center gap-4 p-4 rounded-2xl bg-sky-50 border border-sky-100">
-                    <span className="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center text-lg shrink-0">💵</span>
+                    <span className="w-11 h-11 rounded-2xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
+                      </svg>
+                    </span>
                     <div className="min-w-0">
                       <p className="text-xs font-black text-sky-700">COD (Bayar di Tempat)</p>
                       <p className="text-lg font-black text-slate-900">{stats.codCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
@@ -892,7 +1041,11 @@ export default function SellerDashboardPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-4 p-4 rounded-2xl bg-violet-50 border border-violet-100">
-                    <span className="w-11 h-11 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center text-lg shrink-0">📱</span>
+                    <span className="w-11 h-11 rounded-2xl bg-violet-100 text-violet-600 flex items-center justify-center shrink-0">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
+                      </svg>
+                    </span>
                     <div className="min-w-0">
                       <p className="text-xs font-black text-violet-700">QRIS</p>
                       <p className="text-lg font-black text-slate-900">{stats.qrisCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
@@ -1031,7 +1184,21 @@ export default function SellerDashboardPage() {
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mr-1">Metode Bayar:</span>
                 {(['Semua', 'COD', 'QRIS'] as PaymentFilter[]).map((p) => (
                   <button key={p} onClick={() => setPaymentFilter(p)} className={`px-3.5 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap transition cursor-pointer ${paymentFilter === p ? 'bg-orange-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>
-                    {p === 'COD' ? '💵 COD' : p === 'QRIS' ? '📱 QRIS' : p}
+                    {p === 'COD' ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-3.5 h-3.5 rounded bg-emerald-600 text-white flex items-center justify-center">
+                          <svg className="w-2 h-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                        </span>
+                        COD
+                      </span>
+                    ) : p === 'QRIS' ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-3.5 h-3.5 rounded bg-orange-500 text-white flex items-center justify-center">
+                          <svg className="w-2 h-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
+                        </span>
+                        QRIS
+                      </span>
+                    ) : p}
                   </button>
                 ))}
               </div>
@@ -1043,6 +1210,7 @@ export default function SellerDashboardPage() {
                   <div className="flex items-center gap-2">
                     <button onClick={() => bulkUpdateStatus('Diproses')} disabled={bulkUpdating} className="text-[10px] font-black bg-blue-500 hover:bg-blue-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Diproses</button>
                     <button onClick={() => bulkUpdateStatus('Selesai')} disabled={bulkUpdating} className="text-[10px] font-black bg-emerald-500 hover:bg-emerald-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Selesai</button>
+                    <button onClick={() => setShowBulkDeleteOrdersConfirm(true)} className="text-[10px] font-black bg-red-500 hover:bg-red-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Hapus</button>
                     <button onClick={() => setSelectedOrderIds([])} className="text-[10px] font-black text-slate-300 hover:text-white px-2 cursor-pointer">Batal</button>
                   </div>
                 </div>
@@ -1077,23 +1245,28 @@ export default function SellerDashboardPage() {
                             <td className="px-6 py-4 font-bold text-slate-700">{o.buyer_name}</td>
                             <td className="px-6 py-4 text-slate-500 font-medium">{o.phone}</td>
                             <td className="px-6 py-4">
-                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap ${paymentBadgeClass(o.payment_method)}`}>
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
                                 {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
                               </span>
                             </td>
                             <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
                             <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</td>
                             <td className="px-6 py-4">
-                              <select value={o.status} disabled={updatingOrderId === o.id} onChange={(e) => updateOrderStatus(o.id, e.target.value)} className={`text-[10px] font-black px-2.5 py-1.5 rounded-full border cursor-pointer focus:outline-none disabled:opacity-50 ${statusBadgeClass(o.status)}`}>
-                                <option value="Pending">Pending</option><option value="Diproses">Diproses</option><option value="Selesai">Selesai</option>
-                              </select>
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${statusBadgeClass(o.status)}`}>{o.status}</span>
                             </td>
                             <td className="px-6 py-4">
-                              <button onClick={() => setViewingOrder(o)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
-                                </svg>
-                              </button>
+                              <div className="flex items-center gap-2">
+                                <button onClick={() => setViewingOrder(o)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                                  </svg>
+                                </button>
+                                <button onClick={() => setDeleteOrderTarget(o)} className="text-slate-400 hover:text-red-500 transition cursor-pointer" title="Hapus pesanan">
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                                    <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+                                  </svg>
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -1122,13 +1295,37 @@ export default function SellerDashboardPage() {
                 <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300"><p className="text-2xl font-black text-slate-900 truncate">{customers[0]?.name || '-'}</p><p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Pelanggan Teratas</p></div>
               </div>
 
+              {/* Bar aksi massal pelanggan */}
+              {selectedCustomerPhones.length > 0 && (
+                <div className="flex items-center justify-between gap-3 bg-slate-900 text-white rounded-2xl px-5 py-3.5 flex-wrap">
+                  <p className="text-xs font-bold">{selectedCustomerPhones.length} pelanggan dipilih</p>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setShowBulkDeleteCustomersConfirm(true)} className="text-[10px] font-black bg-red-500 hover:bg-red-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Hapus Semua</button>
+                    <button onClick={() => setSelectedCustomerPhones([])} className="text-[10px] font-black text-slate-300 hover:text-white px-2 cursor-pointer">Batal</button>
+                  </div>
+                </div>
+              )}
+
               <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs">
-                    <thead><tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50"><th className="px-6 py-3.5">Pelanggan</th><th className="px-6 py-3.5">Email</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5">Jumlah Order</th><th className="px-6 py-3.5">Total Belanja</th></tr></thead>
+                    <thead><tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50">
+                      <th className="px-4 py-3.5 w-8">
+                        <input
+                          type="checkbox"
+                          checked={customers.length > 0 && selectedCustomerPhones.length === customers.length}
+                          onChange={(e) => setSelectedCustomerPhones(e.target.checked ? customers.map((c) => c.phone) : [])}
+                          className="rounded cursor-pointer"
+                        />
+                      </th>
+                      <th className="px-6 py-3.5">Pelanggan</th><th className="px-6 py-3.5">Email</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5">Jumlah Order</th><th className="px-6 py-3.5">Total Belanja</th><th className="px-6 py-3.5"></th>
+                    </tr></thead>
                     <tbody>
                       {customers.map((c, i) => (
-                        <tr key={i} onClick={() => setViewingCustomer(c)} className="border-t border-slate-50 hover:bg-slate-50/60 transition cursor-pointer">
+                        <tr key={i} className={`border-t border-slate-50 hover:bg-slate-50/60 transition ${selectedCustomerPhones.includes(c.phone) ? 'bg-orange-50/40' : ''}`}>
+                          <td className="px-4 py-4">
+                            <input type="checkbox" checked={selectedCustomerPhones.includes(c.phone)} onChange={() => toggleSelectCustomer(c.phone)} className="rounded cursor-pointer" />
+                          </td>
                           <td className="px-6 py-4 flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-orange-100 text-orange-600 font-black flex items-center justify-center text-[10px] shrink-0">{c.name ? c.name.charAt(0).toUpperCase() : '?'}</div>
                             <span className="font-bold text-slate-800">{c.name}</span>
@@ -1142,9 +1339,23 @@ export default function SellerDashboardPage() {
                           </td>
                           <td className="px-6 py-4 font-black text-slate-900">{c.totalOrders}</td>
                           <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {c.totalSpent.toLocaleString('id-ID')}</td>
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-2">
+                              <button onClick={() => setViewingCustomer(c)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                                </svg>
+                              </button>
+                              <button onClick={() => setDeleteCustomerTarget({ name: c.name, phone: c.phone })} className="text-slate-400 hover:text-red-500 transition cursor-pointer" title="Hapus pelanggan">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                                  <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+                                </svg>
+                              </button>
+                            </div>
+                          </td>
                         </tr>
                       ))}
-                      {customers.length === 0 && (<tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400 font-medium">Belum ada data pelanggan. Data akan muncul otomatis begitu ada user yang mendaftar atau melakukan pemesanan.</td></tr>)}
+                      {customers.length === 0 && (<tr><td colSpan={8} className="px-6 py-16 text-center text-slate-400 font-medium">Belum ada data pelanggan. Data akan muncul otomatis begitu ada user yang mendaftar atau melakukan pemesanan.</td></tr>)}
                     </tbody>
                   </table>
                 </div>
@@ -1238,13 +1449,21 @@ export default function SellerDashboardPage() {
       {/* ============= MODAL: KONFIRMASI HAPUS PRODUK ============= */}
       {deleteTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center mb-4 text-2xl">🗑️</div>
-            <h3 className="font-black text-slate-900 text-sm mb-2">Hapus "{deleteTarget.name}"?</h3>
-            <p className="text-xs text-slate-400 font-medium mb-6">Produk ini akan langsung hilang dari menu beranda dan tidak bisa dikembalikan.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteTarget(null)} className="flex-1 py-3 rounded-2xl border border-slate-200 text-slate-600 text-xs font-black hover:bg-slate-50 transition cursor-pointer">Batal</button>
-              <button onClick={confirmDeleteProduct} disabled={deletingProduct} className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs font-black transition disabled:opacity-50 cursor-pointer">{deletingProduct ? 'Menghapus...' : 'Ya, Hapus'}</button>
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Produk?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                Produk <span className="font-black text-slate-700">"{deleteTarget.name}"</span> akan dihapus dari menu dan tidak bisa dikembalikan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button onClick={() => setDeleteTarget(null)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer">Batal</button>
+              <button onClick={confirmDeleteProduct} disabled={deletingProduct} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50">{deletingProduct ? 'Menghapus...' : 'Ya, Hapus'}</button>
             </div>
           </div>
         </div>
@@ -1283,7 +1502,7 @@ export default function SellerDashboardPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
-                  <span className={`inline-block px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
+                  <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
                     {paymentIcon(viewingOrder.payment_method)} {(viewingOrder.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
                   </span>
                 </div>
@@ -1326,6 +1545,40 @@ export default function SellerDashboardPage() {
                   Hubungi Pelanggan via WhatsApp
                 </a>
               )}
+
+              {/* Hapus Pesanan */}
+              <button
+                onClick={() => setDeleteOrderTarget(viewingOrder)}
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-red-50 text-red-500 hover:bg-red-100 text-xs font-black transition cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                  <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+                </svg>
+                Hapus Pesanan Ini
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: KONFIRMASI HAPUS PESANAN ============= */}
+      {deleteOrderTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Pesanan?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                Pesanan <span className="font-black text-slate-700">#ORD-{deleteOrderTarget.id}</span> akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button onClick={() => setDeleteOrderTarget(null)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer">Batal</button>
+              <button onClick={confirmDeleteOrder} disabled={deletingOrderId !== null} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50">{deletingOrderId ? 'Menghapus...' : 'Ya, Hapus'}</button>
             </div>
           </div>
         </div>
@@ -1392,6 +1645,17 @@ export default function SellerDashboardPage() {
                 </a>
               )}
 
+              {/* Hapus Pelanggan */}
+              <button
+                onClick={() => setDeleteCustomerTarget({ name: viewingCustomer.name, phone: viewingCustomer.phone })}
+                className="flex items-center justify-center gap-2 w-full py-2.5 rounded-2xl bg-red-50 text-red-500 hover:bg-red-100 text-xs font-black transition cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                  <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+                </svg>
+                Hapus Data Pelanggan
+              </button>
+
               <div>
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Riwayat Pesanan</p>
                 <div className="space-y-2 max-h-56 overflow-y-auto">
@@ -1417,6 +1681,75 @@ export default function SellerDashboardPage() {
                   )}
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: KONFIRMASI HAPUS PELANGGAN ============= */}
+      {deleteCustomerTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Pelanggan?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                Semua data pesanan milik <span className="font-black text-slate-700">"{deleteCustomerTarget.name}"</span> akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button onClick={() => setDeleteCustomerTarget(null)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer">Batal</button>
+              <button onClick={confirmDeleteCustomer} disabled={deletingCustomerPhone !== null} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50">{deletingCustomerPhone ? 'Menghapus...' : 'Ya, Hapus'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: BULK HAPUS PESANAN ============= */}
+      {showBulkDeleteOrdersConfirm && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Pesanan Terpilih?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                <span className="font-black text-slate-700">{selectedOrderIds.length} pesanan</span> akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button onClick={() => setShowBulkDeleteOrdersConfirm(false)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer">Batal</button>
+              <button onClick={bulkDeleteOrders} disabled={bulkDeletingOrders} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50">{bulkDeletingOrders ? 'Menghapus...' : 'Ya, Hapus'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: BULK HAPUS PELANGGAN ============= */}
+      {showBulkDeleteCustomersConfirm && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Pelanggan Terpilih?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                Semua data pesanan milik <span className="font-black text-slate-700">{selectedCustomerPhones.length} pelanggan</span> akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button onClick={() => setShowBulkDeleteCustomersConfirm(false)} className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer">Batal</button>
+              <button onClick={bulkDeleteCustomers} disabled={bulkDeletingCustomers} className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50">{bulkDeletingCustomers ? 'Menghapus...' : 'Ya, Hapus'}</button>
             </div>
           </div>
         </div>

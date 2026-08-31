@@ -1,6 +1,6 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -30,10 +30,9 @@ export default function Home() {
   
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const router = useRouter();
-
-  // Ref untuk container slider menu horizontal
-  const sliderRef = useRef<HTMLDivElement>(null);
 
   // 🔑 Kunci localStorage keranjang dibuat unik per akun (berdasarkan email),
   // supaya keranjang tiap user benar-benar terpisah. Kalau tidak ada sesi
@@ -68,13 +67,33 @@ export default function Home() {
       setCart([]);
     }
 
+    // 🔔 Muat notifikasi pesanan
+    if (parsedSession?.phone) {
+      const notifKey = `notifications_${parsedSession.phone}`;
+      const saved = localStorage.getItem(notifKey);
+      if (saved) {
+        try { setNotifications(JSON.parse(saved)); } catch {}
+      }
+    }
+
     // 👋 Ucapan selamat datang setelah user berhasil login (flag diset dari halaman /auth)
     const justLoggedInName = localStorage.getItem('just_logged_in');
     if (justLoggedInName) {
-      showToast(`Hi RisolFriend!, ${justLoggedInName}! 👋`);
+      showToast(`Hi RisolFriend!, ${justLoggedInName}!`);
       localStorage.removeItem('just_logged_in');
     }
   }, []);
+
+  // Tutup dropdown notifikasi kalau klik di luar
+  useEffect(() => {
+    if (!showNotifDropdown) return;
+    const handler = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('[data-notif-dropdown]')) setShowNotifDropdown(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [showNotifDropdown]);
 
   const handleLogout = () => {
     // Catatan: keranjang milik user ini SENGAJA TIDAK dihapus, supaya kalau
@@ -103,7 +122,7 @@ export default function Home() {
       price: 3500, 
       priceFormatted: 'Rp 3.500', 
       desc: 'Isi smoked beef premium, telur rebus lembut, dan saus mayo creamy lumer di mulut dengan balutan tepung panir renyah.', 
-      badge: 'Best Seller 🔥',
+      badge: 'Best Seller',
       image: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?auto=format&fit=crop&w=800&q=80',
       category: 'Gurih'
     },
@@ -239,20 +258,54 @@ export default function Home() {
     ? products 
     : products.filter(p => p.category === selectedCategory);
 
-  const scrollSlider = (direction: 'left' | 'right') => {
-    if (sliderRef.current) {
-      const { scrollLeft, clientWidth } = sliderRef.current;
-      const scrollAmount = clientWidth * 0.75;
-      sliderRef.current.scrollTo({
-        left: direction === 'left' ? scrollLeft - scrollAmount : scrollLeft + scrollAmount,
-        behavior: 'smooth'
-      });
+  const badgeIcon = (badge: string) => {
+    const b = (badge || '').toLowerCase();
+    if (b.includes('best seller') || b.includes('favorit')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+      );
     }
+    if (b.includes('pedas')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9.879 16.121A3 3 0 1012.015 11L11 14H9c0 .768.293 1.536.879 2.121z"/></svg>
+      );
+    }
+    if (b.includes('sehat') || b.includes('healthy')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
+      );
+    }
+    if (b.includes('cheesy') || b.includes('keju')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 19.5h20L12 2zm0 4l6.5 11.5h-13L12 6z"/></svg>
+      );
+    }
+    if (b.includes('classic')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 3h14l-1 9H6L5 3zm0 0l-1 9m1 0a3 3 0 003 3h8a3 3 0 003-3m-12 0v3m12-3v3"/></svg>
+      );
+    }
+    if (b.includes('new')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+      );
+    }
+    if (b.includes('sweet') || b.includes('manis') || b.includes('cokelat')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+      );
+    }
+    if (b.includes('premium')) {
+      return (
+        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6L12 2z"/></svg>
+      );
+    }
+    return null;
   };
 
   const addToCart = (product: Product) => {
     if (!userSession) {
-      showToast('Silakan masuk atau daftar dulu untuk mulai berbelanja 🔒');
+      showToast('Silakan masuk atau daftar dulu untuk mulai berbelanja');
       setTimeout(() => {
         router.push('/auth');
       }, 900);
@@ -274,7 +327,7 @@ export default function Home() {
       return updatedCart;
     });
 
-    showToast(`Yey! ${product.name} berhasil masuk keranjang! 🛒`);
+    showToast(`${product.name} berhasil masuk keranjang!`);
   };
 
   const updateQuantity = (id: number, delta: number) => {
@@ -291,6 +344,25 @@ export default function Home() {
       if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
       return updatedCart;
     });
+  };
+
+  const removeFromCart = (id: number) => {
+    setCart((prevCart) => {
+      const updatedCart = prevCart.filter((item) => item.id !== id);
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
+      return updatedCart;
+    });
+  };
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const markNotificationsRead = () => {
+    if (!userSession?.phone) return;
+    const updated = notifications.map((n) => ({ ...n, read: true }));
+    setNotifications(updated);
+    const notifKey = `notifications_${userSession.phone}`;
+    localStorage.setItem(notifKey, JSON.stringify(updated));
   };
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -322,7 +394,7 @@ export default function Home() {
             onClick={() => setIsSidebarOpen(true)}
             className="w-9 h-9 bg-slate-100 hover:bg-orange-50 hover:text-orange-600 text-slate-700 rounded-xl flex items-center justify-center transition cursor-pointer border border-slate-200 shadow-2xs"
           >
-            <span className="text-base font-black">☰</span>
+            <svg className="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
 
           <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
@@ -380,12 +452,22 @@ export default function Home() {
                     </div>
 
                     <div className="space-y-2">
+                      {userSession?.role === 'seller' ? (
+                        <Link 
+                          href="/seller/dashboard"
+                          onClick={() => setShowProfileDropdown(false)}
+                          className="flex items-center justify-center gap-2 w-full py-2.5 bg-slate-900 text-white rounded-xl font-black text-xs uppercase tracking-wider hover:bg-slate-800 transition shadow-sm"
+                        >
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
+                          Kembali ke Dashboard
+                        </Link>
+                      ) : null}
                       <Link 
                         href="/profile"
                         onClick={() => setShowProfileDropdown(false)}
-                        className="block text-center w-full py-2.5 bg-orange-50 text-orange-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-orange-100 transition border border-orange-100"
+                        className="block text-center w-full py-2.5 bg-slate-100 text-slate-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition border border-slate-200"
                       >
-                        Edit Profil Lengkap
+                      Edit Profil Lengkap
                       </Link>
                       <button 
                         onClick={handleLogout}
@@ -404,11 +486,72 @@ export default function Home() {
             )
           )}
           
+          {isMounted && userSession && userSession.role !== 'seller' && (
+            <div className="relative" data-notif-dropdown>
+              <button 
+                onClick={() => { setShowNotifDropdown(!showNotifDropdown); if (!showNotifDropdown) markNotificationsRead(); }}
+                className="relative flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 hover:border-slate-300 transition shadow-xs cursor-pointer"
+                title="Notifikasi Pesanan"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                  <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+                </svg>
+                <span className="hidden sm:inline">Pesanan</span>
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifDropdown && (
+                <div className="absolute right-0 mt-3 w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 z-50 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                    <h4 className="font-black text-slate-900 text-xs">Notifikasi Pesanan</h4>
+                    <Link href="/orders" onClick={() => setShowNotifDropdown(false)} className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">Lihat Semua</Link>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto">
+                    {notifications.length === 0 ? (
+                      <div className="px-5 py-10 text-center">
+                        <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center mb-3">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-slate-300">
+                            <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+                          </svg>
+                        </div>
+                        <p className="text-slate-400 text-[11px] font-medium">Belum ada notifikasi</p>
+                      </div>
+                    ) : (
+                      notifications.slice(0, 10).map((n) => (
+                        <div key={n.id} className={`px-5 py-3.5 border-b border-slate-50 hover:bg-slate-50/60 transition ${!n.read ? 'bg-orange-50/30' : ''}`}>
+                          <div className="flex items-start gap-3">
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-amber-100 text-amber-600'}`}>
+                              {n.status === 'Selesai' ? (
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
+                              ) : n.status === 'Diproses' ? (
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
+                              ) : (
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className={`text-[11px] font-bold leading-snug ${!n.read ? 'text-slate-900' : 'text-slate-600'}`}>{n.message}</p>
+                              <p className="text-[10px] text-slate-400 font-medium mt-1">{new Date(n.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                            </div>
+                            {!n.read && <div className="w-2 h-2 rounded-full bg-orange-500 shrink-0 mt-1.5"></div>}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <button 
             onClick={() => setIsCartOpen(true)}
             className="relative flex items-center gap-1.5 bg-slate-900 text-white px-3.5 py-2 rounded-xl text-xs font-bold hover:bg-slate-800 transition shadow-xs cursor-pointer"
           >
-            🛒 <span className="hidden sm:inline">Keranjang</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg> <span className="hidden sm:inline">Keranjang</span>
             {totalItems > 0 && (
               <span className="absolute -top-1.5 -right-1.5 bg-orange-600 text-white text-[10px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
                 {totalItems}
@@ -453,6 +596,10 @@ export default function Home() {
                     <span>Ulasan & Testimoni</span>
                     <span className="text-slate-300 group-hover:text-orange-400 transition-colors">&rarr;</span>
                   </a>
+                  <Link href="/orders" onClick={() => setIsSidebarOpen(false)} className="group flex items-center justify-between p-3.5 rounded-2xl bg-orange-50 text-orange-600 transition-colors border border-orange-100">
+                    <span>Kelola Pesanan Saya</span>
+                    <span className="text-orange-400 group-hover:text-orange-600 transition-colors">&rarr;</span>
+                  </Link>
                 </div>
               </div>
 
@@ -483,13 +630,13 @@ export default function Home() {
       <div className="relative bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900 py-2.5 overflow-hidden whitespace-nowrap shadow-inner flex items-center border-b border-orange-500/20">
         <div className="inline-block animate-marquee font-black text-xs md:text-sm tracking-wide">
           <span> Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">🔥 Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
-          <span className="mx-16"> Layanan Pesan Antar Cepat & Digoreng Dadakan Setiap Hari!</span>
+          <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
+          <span className="mx-16"> Layanan Frozen Food Praktis — Tinggal Goreng Kapan Saja!</span>
         </div>
         <div className="inline-block animate-marquee2 font-black text-xs md:text-sm tracking-wide absolute">
           <span>Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">🔥 Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat! </span>
-          <span className="mx-16">Layanan Pesan Antar Cepat & Digoreng Dadakan Setiap Hari!</span>
+          <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat! </span>
+          <span className="mx-16">Layanan Frozen Food Praktis — Tinggal Goreng Kapan Saja!</span>
         </div>
       </div>
 
@@ -554,45 +701,31 @@ export default function Home() {
             <p className="text-slate-500 text-sm mt-2 font-medium">Geser slider ke samping untuk melihat seluruh varian rasa kami.</p>
           </div>
 
-          {/* Tombol Panah Geser Kiri / Kanan */}
-          <div className="flex items-center gap-2.5 mt-6 md:mt-0 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
-            <button 
-              onClick={() => scrollSlider('left')}
-              className="group w-10 h-10 bg-slate-50 hover:bg-gradient-to-tr hover:from-orange-600 hover:to-amber-500 text-slate-600 hover:text-white rounded-xl flex items-center justify-center transition-all duration-300 shadow-2xs hover:shadow-md hover:shadow-orange-500/25 active:scale-90 cursor-pointer"
-              title="Geser Kiri"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5 transition-transform duration-300 group-hover:-translate-x-0.5">
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-            </button>
-            <div className="w-px h-6 bg-slate-200"></div>
-            <button 
-              onClick={() => scrollSlider('right')}
-              className="group w-10 h-10 bg-slate-50 hover:bg-gradient-to-tr hover:from-orange-600 hover:to-amber-500 text-slate-600 hover:text-white rounded-xl flex items-center justify-center transition-all duration-300 shadow-2xs hover:shadow-md hover:shadow-orange-500/25 active:scale-90 cursor-pointer"
-              title="Geser Kanan"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.75} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5 transition-transform duration-300 group-hover:translate-x-0.5">
-                <path d="M9 18l6-6-6-6" />
-              </svg>
-            </button>
-          </div>
         </div>
 
-        {/* 🔍 FILTER KATEGORI */}
-        <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-none">
-          {['Semua', 'Gurih', 'Pedas', 'Sehat', 'Manis'].map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-5 py-2.5 rounded-2xl text-xs font-black transition cursor-pointer whitespace-nowrap shadow-xs ${
-                selectedCategory === cat 
-                  ? 'bg-orange-600 text-white shadow-md shadow-orange-500/20' 
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
-            >
-              {cat === 'Semua' ? 'Semua (10)' : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? ' Pedas' : cat === 'Sehat' ? ' Sehat' : ' Manis'}
-            </button>
-          ))}
+        {/* 🔍 FILTER KATEGORI — Geser ke samping */}
+        <div className="relative mb-6">
+          <div className="flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-none pr-8" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+            {['Semua', 'Gurih', 'Pedas', 'Sehat', 'Manis'].map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-5 py-2.5 rounded-2xl text-xs font-black transition cursor-pointer whitespace-nowrap shadow-xs ${
+                  selectedCategory === cat 
+                    ? 'bg-orange-600 text-white shadow-md shadow-orange-500/20' 
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                {cat === 'Semua' ? 'Semua (10)' : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? 'Pedas' : cat === 'Sehat' ? 'Sehat' : 'Manis'}
+              </button>
+            ))}
+          </div>
+          {/* Fade gradient kanan — indikasi bisa digeser */}
+          <div className="absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-slate-50 via-slate-50/80 to-transparent pointer-events-none flex items-center justify-end pr-1 md:hidden">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-slate-300 animate-pulse">
+              <path d="M9 18l6-6-6-6" />
+            </svg>
+          </div>
         </div>
 
         {/* 🔒 Notifikasi wajib login sebelum berbelanja */}
@@ -615,47 +748,48 @@ export default function Home() {
 
         {/* ↔️ HORIZONTAL SLIDER CONTAINER */}
         <div 
-          ref={sliderRef}
           className="flex gap-6 overflow-x-auto pb-8 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {filteredProducts.map((p) => (
             <div 
               key={p.id} 
-              className="min-w-[280px] sm:min-w-[320px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col justify-between hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
+              className="min-w-[260px] sm:min-w-[300px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
             >
-              <div>
-                <div className="h-52 w-full relative overflow-hidden bg-slate-100">
-                  <img 
-                    src={p.image} 
-                    alt={p.name} 
-                    className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent"></div>
-                  <span className="absolute top-4 right-4 bg-white/90 backdrop-blur-xs text-slate-900 text-[10px] font-extrabold px-3 py-1.5 rounded-full shadow-xs">
-                    {p.badge}
-                  </span>
-                  <div className="absolute bottom-4 left-5 text-white font-black text-base drop-shadow-sm pr-4 truncate">
-                    {p.name}
-                  </div>
-                </div>
-                
-                <div className="p-6">
-                  <p className="text-slate-500 text-xs leading-relaxed mb-6 font-medium line-clamp-3">{p.desc}</p>
+              {/* Gambar Produk */}
+              <div className="h-44 sm:h-52 w-full relative overflow-hidden bg-slate-100">
+                <img 
+                  src={p.image} 
+                  alt={p.name} 
+                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent"></div>
+                <span className="absolute top-3 right-3 bg-white/90 backdrop-blur-xs text-slate-900 text-[10px] font-extrabold px-3 py-1.5 rounded-full shadow-xs inline-flex items-center gap-1">
+                  {badgeIcon(p.badge)} {p.badge}
+                </span>
+                <div className="absolute bottom-3 left-4 right-4">
+                  <div className="text-white font-black text-sm sm:text-base drop-shadow-sm truncate">{p.name}</div>
+                  <span className="text-white/70 text-[10px] font-bold uppercase tracking-wider">{p.category || 'Risoles'}</span>
                 </div>
               </div>
               
-              <div className="px-6 pb-6 pt-0 flex items-center justify-between border-t border-slate-100/80 mt-auto">
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 block">Harga Satuan</span>
-                  <span className="font-black text-orange-600 text-base">{p.priceFormatted}</span>
+              {/* Info Produk */}
+              <div className="px-4 sm:px-5 py-3 sm:py-4 flex-1 flex flex-col">
+                <p className="text-slate-500 text-[11px] leading-relaxed font-medium line-clamp-2 sm:line-clamp-3">{p.desc}</p>
+                
+                {/* Harga & Tombol */}
+                <div className="mt-auto pt-3 flex items-center justify-between">
+                  <div>
+                    <span className="text-[9px] uppercase font-bold text-slate-400 block leading-none">Harga</span>
+                    <span className="font-black text-orange-600 text-sm sm:text-base leading-tight">{p.priceFormatted}</span>
+                  </div>
+                  <button 
+                    onClick={() => addToCart(p)}
+                    className="bg-orange-600 text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] font-extrabold hover:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer"
+                  >
+                    + Keranjang
+                  </button>
                 </div>
-                <button 
-                  onClick={() => addToCart(p)}
-                  className="bg-orange-50 text-orange-600 px-4 py-2.5 rounded-2xl text-xs font-extrabold hover:bg-orange-600 hover:text-white transition shadow-xs cursor-pointer"
-                >
-                  + Keranjang
-                </button>
               </div>
             </div>
           ))}
@@ -827,12 +961,12 @@ export default function Home() {
               </div>
             </div>
 
-            {/* Kartu 4: Digoreng Fresh Setiap Hari (2 Kolom) */}
+            {/* Kartu 4: Frozen Food — Praktis Tinggal Goreng (2 Kolom) */}
             <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 <img 
-                  src="https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80" 
-                  alt="Digoreng Fresh Setiap Hari" 
+                  src="https://i.pinimg.com/736x/3e/68/c4/3e68c445f975467dc54679859c64458d.jpg" 
+                  alt="Frozen Food — Praktis Tinggal Goreng" 
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/60 via-white/40 to-transparent"></div>
@@ -840,16 +974,16 @@ export default function Home() {
 
               <div className="relative z-10">
                 <div className="flex justify-between items-start mb-6">
-                  <div className="w-10 h-10 rounded-2xl bg-rose-500 text-white flex items-center justify-center shadow-md shadow-rose-500/30">
+                  <div className="w-10 h-10 rounded-2xl bg-sky-500 text-white flex items-center justify-center shadow-md shadow-sky-500/30">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                      <path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 11-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 002.5 2.5z" />
+                      <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" />
                     </svg>
                   </div>
-                  <span className="text-xs font-black text-white bg-rose-600 px-3 py-1 rounded-full shadow-md">04</span>
+                  <span className="text-xs font-black text-white bg-sky-600 px-3 py-1 rounded-full shadow-md">04</span>
                 </div>
-                <h4 className="text-xl font-black text-slate-900 tracking-tight mb-2 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)]">Digoreng Fresh Setiap Hari</h4>
+                <h4 className="text-xl font-black text-slate-900 tracking-tight mb-2 drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)]">Frozen Food — Praktis Tinggal Goreng</h4>
                 <p className="text-slate-800 text-xs md:text-sm font-bold leading-relaxed drop-shadow-[0_1px_5px_rgba(255,255,255,0.9)]">
-                  Tidak ada stok menginap, setiap risol digoreng dadakan begitu pesanan Anda masuk agar renyahnya maksimal.
+                  Dikemas higienis dalam kondisi beku, tahan lama, dan siap digoreng kapan saja sesuai kebutuhan Anda.
                 </p>
               </div>
             </div>
@@ -1138,7 +1272,7 @@ export default function Home() {
         className="fixed bottom-6 right-6 z-40 bg-gradient-to-tr from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-300 transform hover:scale-110 cursor-pointer border-4 border-white"
         title="Buka Keranjang"
       >
-        <span className="text-lg">🛒</span>
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
         {totalItems > 0 && (
           <span className="bg-slate-900 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center">
             {totalItems}
@@ -1149,57 +1283,101 @@ export default function Home() {
       {/* 🛒 SIDEBAR / DRAWER KERANJANG */}
       {isCartOpen && (
         <div className="fixed inset-0 z-50 overflow-hidden">
-          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" onClick={() => setIsCartOpen(false)}></div>
+          <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity" onClick={() => setIsCartOpen(false)}></div>
           
           <div className="absolute inset-y-0 right-0 max-w-full flex pl-10">
-            <div className="w-screen max-w-md bg-white shadow-2xl flex flex-col">
-              <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center text-sm">🛒</span>
-                  <h3 className="font-black text-slate-900 text-base">Keranjang Belanja Kamu</h3>
+            <div className="w-screen max-w-md bg-white shadow-2xl flex flex-col rounded-l-3xl overflow-hidden">
+              {/* Header */}
+              <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shadow-orange-500/20">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
+                  </div>
+                  <div>
+                    <h3 className="font-black text-slate-900 text-sm">Keranjang Belanja</h3>
+                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{cart.length} {cart.length === 1 ? 'item' : 'items'}</p>
+                  </div>
                 </div>
-                <button onClick={() => setIsCartOpen(false)} className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 font-bold text-sm cursor-pointer transition">✕</button>
+                <button onClick={() => setIsCartOpen(false)} className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 font-bold text-sm cursor-pointer transition">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-6 space-y-3">
+              {/* Cart Items */}
+              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
                 {cart.length === 0 ? (
-                  <div className="text-center py-20 space-y-3">
-                    <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex items-center justify-center text-2xl">🛒</div>
-                    <p className="text-slate-400 text-xs font-bold">Keranjang masih kosong. Yuk pilih risol favoritmu!</p>
+                  <div className="text-center py-24 space-y-4">
+                    <div className="w-20 h-20 mx-auto rounded-3xl bg-gradient-to-br from-slate-50 to-slate-100 border border-dashed border-slate-200 flex items-center justify-center">
+                      <svg className="w-9 h-9 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
+                    </div>
+                    <div>
+                      <p className="text-slate-600 text-sm font-black">Keranjang Kosong</p>
+                      <p className="text-slate-400 text-xs font-medium mt-1">Yuk pilih risoles favoritmu!</p>
+                    </div>
                   </div>
                 ) : (
                   cart.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-100 hover:border-orange-100 transition-colors">
-                      <div>
-                        <h5 className="font-bold text-sm text-slate-900">{item.name}</h5>
-                        <p className="text-xs font-extrabold text-orange-600">{item.priceFormatted}</p>
+                    <div key={item.id} className="group relative flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100 hover:border-orange-200 hover:bg-orange-50/30 transition-all duration-200">
+                      {/* Gambar Produk */}
+                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                        <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
                       </div>
-                      <div className="flex items-center gap-3 bg-white px-3 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-                        <button onClick={() => updateQuantity(item.id, -1)} className="text-slate-500 font-bold hover:text-orange-600 cursor-pointer">-</button>
-                        <span className="text-xs font-black w-4 text-center">{item.quantity}</span>
-                        <button onClick={() => updateQuantity(item.id, 1)} className="text-slate-500 font-bold hover:text-orange-600 cursor-pointer">+</button>
+                      
+                      {/* Info Produk */}
+                      <div className="flex-1 min-w-0">
+                        <h5 className="font-bold text-xs text-slate-900 truncate">{item.name}</h5>
+                        <p className="text-[11px] font-extrabold text-orange-600 mt-0.5">{item.priceFormatted}</p>
+                        
+                        {/* Quantity Controls */}
+                        <div className="flex items-center gap-2 mt-2">
+                          <div className="flex items-center bg-white rounded-lg border border-slate-200 shadow-xs">
+                            <button onClick={() => updateQuantity(item.id, -1)} className="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:bg-orange-50 rounded-l-lg transition text-xs font-bold cursor-pointer">-</button>
+                            <span className="w-7 h-7 flex items-center justify-center text-xs font-black text-slate-900 border-x border-slate-200">{item.quantity}</span>
+                            <button onClick={() => updateQuantity(item.id, 1)} className="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:bg-orange-50 rounded-r-lg transition text-xs font-bold cursor-pointer">+</button>
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-400">
+                            Rp {(item.price * item.quantity).toLocaleString('id-ID')}
+                          </span>
+                        </div>
                       </div>
+
+                      {/* Tombol Hapus */}
+                      <button 
+                        onClick={() => removeFromCart(item.id)} 
+                        className="absolute top-2 right-2 w-6 h-6 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-300 hover:text-red-500 hover:border-red-200 hover:bg-red-50 transition-all opacity-0 group-hover:opacity-100 cursor-pointer"
+                        title="Hapus dari keranjang"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
                     </div>
                   ))
                 )}
               </div>
 
+              {/* Footer */}
               {cart.length > 0 && (
-                <div className="p-6 border-t border-slate-100 bg-slate-50 space-y-4">
-                  <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-slate-500">Total Harga</span>
-                    <span className="text-lg font-black text-orange-600">
-                      Rp {totalPrice.toLocaleString('id-ID')}
-                    </span>
+                <div className="border-t border-slate-100 bg-white px-6 py-5 space-y-4">
+                  {/* Ringkasan */}
+                  <div className="space-y-2">
+                    <div className="flex justify-between items-center">
+                      <span className="text-xs font-medium text-slate-400">Subtotal ({cart.reduce((s, i) => s + i.quantity, 0)} item)</span>
+                      <span className="text-xs font-bold text-slate-600">Rp {totalPrice.toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="h-px bg-slate-100"></div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-sm font-black text-slate-900">Total</span>
+                      <span className="text-lg font-black text-orange-600">Rp {totalPrice.toLocaleString('id-ID')}</span>
+                    </div>
                   </div>
+
+                  {/* Tombol Checkout */}
                   <button
                     onClick={goToCheckout}
-                    className="group w-full flex items-center justify-center gap-2 text-center bg-orange-600 text-white py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-orange-700 transition shadow-lg shadow-orange-500/20 cursor-pointer"
+                    className="group w-full flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-500 text-white py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider hover:from-orange-700 hover:to-amber-600 transition-all shadow-lg shadow-orange-500/25 cursor-pointer"
                   >
-                    <span>Lanjutkan ke Checkout Pembayaran</span>
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1">
-                      <path d="M5 12h14M13 6l6 6-6 6" />
-                    </svg>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
+                    <span>Checkout Sekarang</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                   </button>
                 </div>
               )}

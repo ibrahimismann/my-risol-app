@@ -1,0 +1,548 @@
+// app/orders/page.tsx
+'use client';
+import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { supabase } from '@/Lib/supabase';
+
+interface Order {
+  id: number;
+  buyer_name: string;
+  phone: string;
+  address: string;
+  payment_method: string;
+  total_price: number;
+  status: string;
+  created_at: string;
+}
+
+type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
+
+export default function OrdersPage() {
+  const router = useRouter();
+
+  // ============= AUTH GUARD =============
+  const [isChecking, setIsChecking] = useState(true);
+  const [userSession, setUserSession] = useState<any>(null);
+
+  useEffect(() => {
+    const session = localStorage.getItem('user_session');
+    if (!session) {
+      router.replace('/auth');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(session);
+      if (parsed.role === 'seller') {
+        router.replace('/seller/dashboard');
+        return;
+      }
+      setUserSession(parsed);
+      setIsChecking(false);
+    } catch (e) {
+      router.replace('/auth');
+    }
+  }, [router]);
+
+  const handleLogout = () => {
+    localStorage.removeItem('user_session');
+    router.push('/');
+  };
+
+  // ============= UI STATE =============
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('Semua');
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | 'week' | 'month'>('all');
+  const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 2800);
+  };
+
+  // ============= FETCH ORDERS =============
+  const fetchOrders = async () => {
+    if (!userSession?.phone) return;
+    setLoadingOrders(true);
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('phone', userSession.phone)
+      .order('created_at', { ascending: false });
+    if (error) {
+      showToast('Gagal memuat data pesanan ❌');
+    } else {
+      setOrders(data || []);
+    }
+    setLoadingOrders(false);
+  };
+
+  useEffect(() => {
+    if (!isChecking && userSession) {
+      fetchOrders();
+    }
+  }, [isChecking, userSession]);
+
+  // ============= DELETE ORDER =============
+  const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+
+  const confirmDeleteOrder = async () => {
+    if (!deleteTarget) return;
+    setDeletingOrderId(deleteTarget.id);
+    const { error } = await supabase.from('orders').delete().eq('id', deleteTarget.id);
+    if (error) {
+      showToast('Gagal menghapus pesanan');
+    } else {
+      setOrders((prev) => prev.filter((o) => o.id !== deleteTarget.id));
+      setViewingOrder(null);
+      showToast('Pesanan berhasil dihapus');
+    }
+    setDeletingOrderId(null);
+    setDeleteTarget(null);
+  };
+
+  // ============= FILTERS =============
+  const dateFilteredOrders = useMemo(() => {
+    if (dateFilter === 'all') return orders;
+    const now = new Date();
+    return orders.filter((o) => {
+      const d = new Date(o.created_at);
+      if (dateFilter === 'today') return d.toDateString() === now.toDateString();
+      if (dateFilter === 'week') {
+        const weekAgo = new Date(now);
+        weekAgo.setDate(now.getDate() - 7);
+        return d >= weekAgo;
+      }
+      if (dateFilter === 'month') {
+        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      }
+      return true;
+    });
+  }, [orders, dateFilter]);
+
+  const filteredOrders = useMemo(() => {
+    return dateFilteredOrders.filter((o) => {
+      const matchStatus = statusFilter === 'Semua' || o.status === statusFilter;
+      const q = orderSearch.toLowerCase();
+      const matchSearch = !q || String(o.id).includes(q) || o.buyer_name?.toLowerCase().includes(q);
+      return matchStatus && matchSearch;
+    });
+  }, [dateFilteredOrders, orderSearch, statusFilter]);
+
+  // ============= STATS =============
+  const stats = useMemo(() => {
+    const total = orders.length;
+    const pending = orders.filter((o) => o.status === 'Pending').length;
+    const processing = orders.filter((o) => o.status === 'Diproses').length;
+    const done = orders.filter((o) => o.status === 'Selesai').length;
+    const totalSpent = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+    return { total, pending, processing, done, totalSpent };
+  }, [orders]);
+
+  // ============= HELPERS =============
+  const statusBadgeClass = (status: string) => {
+    if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
+    if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
+    return 'bg-amber-50 text-amber-600 border border-amber-100';
+  };
+
+  const paymentBadgeClass = (method: string) => {
+    if ((method || '').toUpperCase().includes('QRIS')) return 'bg-violet-50 text-violet-600 border border-violet-100';
+    return 'bg-sky-50 text-sky-600 border border-sky-100';
+  };
+
+  const paymentIcon = (method: string) => {
+    const isQris = ((method || '').toUpperCase().includes('QRIS'));
+    return isQris ? (
+      <span className="w-4 h-4 rounded bg-orange-500 text-white flex items-center justify-center shrink-0">
+        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
+        </svg>
+      </span>
+    ) : (
+      <span className="w-4 h-4 rounded bg-emerald-600 text-white flex items-center justify-center shrink-0">
+        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
+        </svg>
+      </span>
+    );
+  };
+
+  if (isChecking) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="flex items-center gap-3 text-slate-400 text-xs font-bold">
+          <span className="w-4 h-4 border-2 border-slate-300 border-t-orange-500 rounded-full animate-spin"></span>
+          Memeriksa sesi...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+      {/* 🍞 TOAST */}
+      {toastMessage && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30">
+          <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center text-[11px] shrink-0">✓</span>
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* 🚀 NAVBAR */}
+      <nav className="flex justify-between items-center px-6 md:px-12 py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+              RP
+            </div>
+            <div>
+              <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900 leading-none">
+                RisolPro <span className="text-orange-600 font-extrabold">&bull; Store</span>
+              </h1>
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Premium Snacks</span>
+            </div>
+          </Link>
+        </div>
+        <div className="flex items-center gap-3">
+          <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
+            🏠 Beranda
+          </Link>
+          <Link href="/checkout" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
+            🛒 Checkout
+          </Link>
+          <div className="flex items-center gap-2 bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-xl">
+            <div className="w-6 h-6 bg-orange-600 text-white rounded-lg flex items-center justify-center font-black text-[10px] uppercase">
+              {userSession?.name ? userSession.name.charAt(0) : 'U'}
+            </div>
+            <span className="text-xs font-bold text-slate-800 max-w-[100px] truncate">
+              {userSession?.name || 'Profil'}
+            </span>
+          </div>
+        </div>
+      </nav>
+
+      {/* 📋 KONTEN UTAMA */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-10 space-y-8">
+
+        {/* Header */}
+        <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-8 text-white relative overflow-hidden">
+          <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]"></div>
+          <div className="relative">
+            <p className="text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Kelola Pesanan Anda</p>
+            <h3 className="text-2xl md:text-3xl font-black mb-2">Riwayat & Status Pesanan</h3>
+            <p className="text-orange-100 text-xs md:text-sm font-medium max-w-lg">
+              Pantau status semua pesanan Anda di sini. Pesanan akan diperbarui secara otomatis oleh admin.
+            </p>
+          </div>
+        </div>
+
+        {/* Stats Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                <path d="M4 19V5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2z" /><path d="M14 3v5h5" />
+              </svg>
+            </div>
+            <p className="text-2xl font-black text-slate-900">{stats.total}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Total Pesanan</p>
+          </div>
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
+              </svg>
+            </div>
+            <p className="text-2xl font-black text-slate-900">{stats.pending}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Menunggu Diproses</p>
+          </div>
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+              </svg>
+            </div>
+            <p className="text-2xl font-black text-slate-900">{stats.processing}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Sedang Diproses</p>
+          </div>
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                <path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
+              </svg>
+            </div>
+            <p className="text-2xl font-black text-slate-900">{stats.done}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Selesai</p>
+          </div>
+        </div>
+
+        {/* Status Ringkasan */}
+        <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-100 shadow-sm">
+          <h4 className="font-black text-slate-900 text-sm mb-6">Ringkasan Status Pesanan</h4>
+          <div className="space-y-4">
+            <div>
+              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-amber-600">Pending</span><span className="text-slate-900">{stats.pending}</span></div>
+              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-amber-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.pending / stats.total) * 100 : 0}%` }}></div></div>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-blue-600">Diproses</span><span className="text-slate-900">{stats.processing}</span></div>
+              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.processing / stats.total) * 100 : 0}%` }}></div></div>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-emerald-600">Selesai</span><span className="text-slate-900">{stats.done}</span></div>
+              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.done / stats.total) * 100 : 0}%` }}></div></div>
+            </div>
+          </div>
+        </div>
+
+        {/* Filter & Search Bar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-sm">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+              <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
+            </svg>
+            <input type="text" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} placeholder="Cari ID pesanan atau nama..." className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
+          </div>
+          <button onClick={fetchOrders} title="Muat ulang" className="w-9 h-9 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:border-orange-200 transition cursor-pointer">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" /></svg>
+          </button>
+        </div>
+
+        {/* Status Filter */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
+            <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
+          ))}
+        </div>
+
+        {/* Date Filter */}
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-fit">
+          {([{ id: 'all', label: 'Semua Waktu' }, { id: 'today', label: 'Hari Ini' }, { id: 'week', label: '7 Hari' }, { id: 'month', label: 'Bulan Ini' }] as { id: 'all' | 'today' | 'week' | 'month'; label: string }[]).map((f) => (
+            <button key={f.id} onClick={() => setDateFilter(f.id)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap transition cursor-pointer ${dateFilter === f.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{f.label}</button>
+          ))}
+        </div>
+
+        {/* Orders Table */}
+        <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+          {loadingOrders ? (
+            <div className="py-20 text-center text-slate-400 text-xs font-bold">Memuat data pesanan...</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50">
+                    <th className="px-6 py-3.5">ID Pesanan</th>
+                    <th className="px-6 py-3.5">Metode Bayar</th>
+                    <th className="px-6 py-3.5">Total</th>
+                    <th className="px-6 py-3.5">Tanggal</th>
+                    <th className="px-6 py-3.5">Status</th>
+                    <th className="px-6 py-3.5"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredOrders.map((o) => (
+                    <tr key={o.id} className="border-t border-slate-50 hover:bg-slate-50/60 transition">
+                      <td className="px-6 py-4 font-black text-slate-900">#{o.id}</td>
+                      <td className="px-6 py-4">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
+                          {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
+                      <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                      <td className="px-6 py-4">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${statusBadgeClass(o.status)}`}>{o.status}</span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => setViewingOrder(o)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                            </svg>
+                          </button>
+                          <button onClick={() => setDeleteTarget(o)} disabled={deletingOrderId === o.id} className="text-slate-400 hover:text-red-500 transition cursor-pointer disabled:opacity-40" title="Hapus pesanan">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                              <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" />
+                            </svg>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredOrders.length === 0 && (
+                    <tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400 font-medium">
+                      {orders.length === 0 ? 'Anda belum memiliki pesanan. Mulai berbelanja sekarang!' : 'Tidak ada pesanan yang cocok dengan filter.'}
+                    </td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* CTA Belanja Lagi */}
+        {orders.length === 0 && !loadingOrders && (
+          <div className="text-center">
+            <Link href="/" className="inline-flex items-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-8 py-4 rounded-2xl text-xs font-black uppercase tracking-wider transition shadow-lg shadow-orange-500/25">
+            Mulai Belanja Sekarang
+            </Link>
+          </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="py-6 text-center text-slate-400 text-xs font-medium bg-white border-t border-slate-100">
+        &copy; 2026 RisolPro Indonesia. All rights reserved.
+      </footer>
+
+      {/* ============= MODAL: DETAIL PESANAN ============= */}
+      {viewingOrder && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 sticky top-0 bg-white z-10">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Detail Pesanan</p>
+                <h3 className="font-black text-slate-900 text-base">#ORD-{viewingOrder.id}</h3>
+              </div>
+              <button onClick={() => setViewingOrder(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <span className={`inline-block px-3 py-1.5 rounded-full text-[10px] font-black ${statusBadgeClass(viewingOrder.status)}`}>{viewingOrder.status}</span>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Nama Pemesan</p>
+                  <p className="text-xs font-bold text-slate-800">{viewingOrder.buyer_name}</p>
+                </div>
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Telepon</p>
+                  <p className="text-xs font-bold text-slate-800">{viewingOrder.phone}</p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Alamat Pengiriman</p>
+                <p className="text-xs font-medium text-slate-700 leading-relaxed">{viewingOrder.address}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
+                  <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
+                    {paymentIcon(viewingOrder.payment_method)} {(viewingOrder.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                  </span>
+                </div>
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Tanggal Pesan</p>
+                  <p className="text-xs font-bold text-slate-800">{new Date(viewingOrder.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-orange-50 to-amber-50 p-4 rounded-2xl border border-orange-100 flex items-center justify-between">
+                <p className="text-xs font-black text-slate-700">Total Pembayaran</p>
+                <p className="text-lg font-black text-orange-600">Rp {Number(viewingOrder.total_price).toLocaleString('id-ID')}</p>
+              </div>
+
+              {/* Status Tracking */}
+              <div>
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-3">Status Pesanan</p>
+                <div className="space-y-2">
+                  {(['Pending', 'Diproses', 'Selesai'] as const).map((s, idx) => {
+                    const isActive = viewingOrder.status === s;
+                    const isDone = (s === 'Pending' && (viewingOrder.status === 'Diproses' || viewingOrder.status === 'Selesai')) || (s === 'Diproses' && viewingOrder.status === 'Selesai');
+                    return (
+                      <div key={s} className={`flex items-center gap-3 p-3 rounded-2xl border transition ${isActive ? statusBadgeClass(s) : isDone ? 'bg-emerald-50/50 border-emerald-100' : 'bg-slate-50 border-slate-100'}`}>
+                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDone ? 'bg-emerald-500 text-white' : isActive ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-400'}`}>
+                          {isDone ? (
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12" /></svg>
+                          ) : isActive ? (
+                            <span className="w-2.5 h-2.5 bg-white rounded-full animate-pulse"></span>
+                          ) : (
+                            <span className="text-[10px] font-black">{idx + 1}</span>
+                          )}
+                        </div>
+                        <div className="flex-1">
+                          <p className={`text-xs font-black ${isDone ? 'text-emerald-700' : isActive ? 'text-slate-900' : 'text-slate-400'}`}>{s}</p>
+                          <p className="text-[10px] font-medium text-slate-400">
+                            {s === 'Pending' && 'Menunggu admin memproses'}
+                            {s === 'Diproses' && 'Pesanan sedang disiapkan'}
+                            {s === 'Selesai' && 'Pesanan sudah selesai'}
+                          </p>
+                        </div>
+                        {isActive && <span className="text-[9px] font-black bg-white/80 px-2 py-0.5 rounded-full">Saat Ini</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* WhatsApp Admin */}
+              <a
+                href="https://wa.me/6288211533529"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 text-xs font-black transition"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                  <path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07 19.5 19.5 0 01-6-6 19.79 19.79 0 01-3.07-8.67A2 2 0 014.11 2h3a2 2 0 012 1.72c.127.96.362 1.903.7 2.81a2 2 0 01-.45 2.11L8.09 9.91a16 16 0 006 6l1.27-1.27a2 2 0 012.11-.45c.907.338 1.85.573 2.81.7A2 2 0 0122 16.92z" />
+                </svg>
+                Hubungi Admin via WhatsApp
+              </a>
+
+              {/* Hapus Pesanan */}
+              <button
+                onClick={() => setDeleteTarget(viewingOrder)}
+                disabled={deletingOrderId === viewingOrder.id}
+                className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-red-50 text-red-500 hover:bg-red-100 text-xs font-black transition cursor-pointer disabled:opacity-40"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                  <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" />
+                </svg>
+                {deletingOrderId === viewingOrder.id ? 'Menghapus...' : 'Hapus Pesanan Ini'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: KONFIRMASI HAPUS ============= */}
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7">
+                <circle cx="12" cy="12" r="10" /><line x1="15" y1="9" x2="9" y2="15" /><line x1="9" y1="9" x2="15" y2="15" />
+              </svg>
+            </div>
+            <div>
+              <h3 className="font-black text-slate-900 text-base">Hapus Pesanan?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1.5 leading-relaxed">
+                Pesanan <span className="font-black text-slate-700">#ORD-{deleteTarget.id}</span> akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="flex gap-2.5">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-600 font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={confirmDeleteOrder}
+                disabled={deletingOrderId !== null}
+                className="flex-1 py-3 rounded-2xl bg-red-500 text-white font-black text-xs uppercase tracking-wider hover:bg-red-600 transition cursor-pointer disabled:opacity-50"
+              >
+                {deletingOrderId ? 'Menghapus...' : 'Ya, Hapus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

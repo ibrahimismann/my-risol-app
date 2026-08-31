@@ -18,7 +18,7 @@ export default function AuthPage() {
 
   // Kredensial khusus admin — TIDAK ditampilkan di UI mana pun.
   const ADMIN_IDENTIFIER = 'admin@risolpro.com';
-  const ADMIN_PASSWORD = 'RisolProAdmin#2026';
+  const ADMIN_PASSWORD = 'RisolAdmin#2026';
 
   // Bersihkan sesi aktif HANYA sekali saat halaman auth pertama kali dibuka.
   // Tidak lagi bergantung pada [isLogin], supaya field nama/email yang baru
@@ -115,6 +115,13 @@ export default function AuthPage() {
 
         registeredUsers.push(newUser);
         localStorage.setItem('app_users_db', JSON.stringify(registeredUsers));
+
+        // Kirim email selamat datang (fire & forget — ga block registrasi)
+        fetch('/api/send-welcome', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email }),
+        }).catch(() => {});
 
         setSuccessMsg('Registrasi berhasil! Nama dan email sudah otomatis terisi, tinggal masukkan password Anda untuk masuk.');
         setIsLogin(true);
