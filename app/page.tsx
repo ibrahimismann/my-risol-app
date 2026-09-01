@@ -357,6 +357,16 @@ export default function Home() {
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  // 🎨 Warna badge lonceng mengikuti status notifikasi terbaru yang belum dibaca
+  const latestUnreadStatus = notifications.length > 0
+    ? notifications.find((n) => !n.read)?.status || null
+    : null;
+  const notifBadgeColor = latestUnreadStatus === 'Selesai'
+    ? 'bg-emerald-500'
+    : latestUnreadStatus === 'Diproses'
+    ? 'bg-blue-500'
+    : 'bg-orange-500'; // Pending atau default
+
   const markNotificationsRead = () => {
     if (!userSession?.phone) return;
     const updated = notifications.map((n) => ({ ...n, read: true }));
@@ -490,15 +500,24 @@ export default function Home() {
             <div className="relative" data-notif-dropdown>
               <button 
                 onClick={() => { setShowNotifDropdown(!showNotifDropdown); if (!showNotifDropdown) markNotificationsRead(); }}
-                className="relative flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold hover:bg-slate-50 hover:border-slate-300 transition shadow-xs cursor-pointer"
+                className={`relative flex items-center gap-1.5 bg-white border text-slate-700 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold transition shadow-xs cursor-pointer ${
+                  unreadCount > 0 
+                    ? 'border-orange-200 hover:bg-orange-50 hover:border-orange-300' 
+                    : 'border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                } ${unreadCount > 0 ? 'animate-bounce-subtle' : ''}`}
                 title="Notifikasi Pesanan"
               >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                  <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
-                </svg>
+                <div className="relative">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${unreadCount > 0 ? notifBadgeColor === 'bg-orange-500' ? 'text-orange-600' : notifBadgeColor === 'bg-blue-500' ? 'text-blue-600' : 'text-emerald-600' : ''}`}>
+                    <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+                  </svg>
+                  {unreadCount > 0 && (
+                    <span className={`absolute -top-1 -right-1 w-2 h-2 rounded-full ${notifBadgeColor} ring-1 ring-white`}></span>
+                  )}
+                </div>
                 <span className="hidden md:inline">Pesanan</span>
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
+                  <span className={`${notifBadgeColor} text-white text-[9px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center border-2 border-white shadow-2xs`}>
                     {unreadCount}
                   </span>
                 )}
@@ -521,10 +540,13 @@ export default function Home() {
                         <p className="text-slate-400 text-[11px] font-medium">Belum ada notifikasi</p>
                       </div>
                     ) : (
-                      notifications.slice(0, 10).map((n) => (
-                        <div key={n.id} className={`px-5 py-3.5 border-b border-slate-50 hover:bg-slate-50/60 transition ${!n.read ? 'bg-orange-50/30' : ''}`}>
+                      notifications.slice(0, 10).map((n) => {
+                        const dotColor = n.status === 'Selesai' ? 'bg-emerald-500' : n.status === 'Diproses' ? 'bg-blue-500' : 'bg-orange-500';
+                        const bgColor = n.status === 'Selesai' ? 'bg-emerald-50/30' : n.status === 'Diproses' ? 'bg-blue-50/30' : 'bg-orange-50/30';
+                        return (
+                        <div key={n.id} className={`px-5 py-3.5 border-b border-slate-50 hover:bg-slate-50/60 transition ${!n.read ? bgColor : ''}`}>
                           <div className="flex items-start gap-3">
-                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-amber-100 text-amber-600'}`}>
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'}`}>
                               {n.status === 'Selesai' ? (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
                               ) : n.status === 'Diproses' ? (
@@ -537,10 +559,11 @@ export default function Home() {
                               <p className={`text-[11px] font-bold leading-snug ${!n.read ? 'text-slate-900' : 'text-slate-600'}`}>{n.message}</p>
                               <p className="text-[10px] text-slate-400 font-medium mt-1">{new Date(n.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                             </div>
-                            {!n.read && <div className="w-2 h-2 rounded-full bg-orange-500 shrink-0 mt-1.5"></div>}
+                            {!n.read && <div className={`w-2 h-2 rounded-full ${dotColor} shrink-0 mt-1.5`}></div>}
                           </div>
                         </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -1428,6 +1451,13 @@ export default function Home() {
         @keyframes pingSlow {
           0% { transform: scale(0.8); opacity: 0.6; }
           80%, 100% { transform: scale(2.4); opacity: 0; }
+        }
+        @keyframes bounceSubtle {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-2px); }
+        }
+        .animate-bounce-subtle {
+          animation: bounceSubtle 1.5s ease-in-out infinite;
         }
       `}</style>
 
