@@ -84,15 +84,15 @@ export default function Home() {
     }
   }, []);
 
-  // Tutup dropdown notifikasi kalau klik di luar
+  // Tutup dropdown notifikasi kalau klik/tap di luar — harus mendukung sentuhan (mobile)
   useEffect(() => {
     if (!showNotifDropdown) return;
-    const handler = (e: MouseEvent) => {
+    const handler = (e: Event) => {
       const target = e.target as HTMLElement;
       if (!target.closest('[data-notif-dropdown]')) setShowNotifDropdown(false);
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('pointerdown', handler);
+    return () => document.removeEventListener('pointerdown', handler);
   }, [showNotifDropdown]);
 
   const handleLogout = () => {
@@ -524,7 +524,7 @@ export default function Home() {
               </button>
 
               {showNotifDropdown && (
-                <div className="absolute right-0 mt-3 w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 z-50 overflow-hidden">
+                <div className="absolute right-0 mt-3 w-[calc(100vw-24px)] sm:w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 z-50 overflow-hidden max-w-[360px]">
                   <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                     <h4 className="font-black text-slate-900 text-xs">Notifikasi Pesanan</h4>
                     <Link href="/orders" onClick={() => setShowNotifDropdown(false)} className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">Lihat Semua</Link>
