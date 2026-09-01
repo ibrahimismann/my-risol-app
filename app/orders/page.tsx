@@ -62,6 +62,45 @@ export default function OrdersPage() {
     setTimeout(() => setToastMessage(null), 2800);
   };
 
+  // ============= NOTIFICATIONS =============
+  interface Notification {
+    id: number;
+    orderId: number;
+    message: string;
+    status: string;
+    read: boolean;
+    createdAt: string;
+  }
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+
+  const fetchNotifications = () => {
+    if (!userSession?.phone) return;
+    try {
+      const notifKey = `notifications_${userSession.phone}`;
+      const data = JSON.parse(localStorage.getItem(notifKey) || '[]');
+      setNotifications(Array.isArray(data) ? data : []);
+    } catch {
+      setNotifications([]);
+    }
+  };
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const markNotificationsRead = () => {
+    if (!userSession?.phone) return;
+    const notifKey = `notifications_${userSession.phone}`;
+    const updated = notifications.map((n) => ({ ...n, read: true }));
+    setNotifications(updated);
+    localStorage.setItem(notifKey, JSON.stringify(updated));
+  };
+
+  useEffect(() => {
+    if (!isChecking && userSession) {
+      fetchNotifications();
+    }
+  }, [isChecking, userSession]);
+
   // ============= FETCH ORDERS =============
   const fetchOrders = async () => {
     if (!userSession?.phone) return;
@@ -82,6 +121,7 @@ export default function OrdersPage() {
   useEffect(() => {
     if (!isChecking && userSession) {
       fetchOrders();
+      fetchNotifications();
     }
   }, [isChecking, userSession]);
 
@@ -214,6 +254,58 @@ export default function OrdersPage() {
           <Link href="/checkout" className="text-[10px] sm:text-xs font-bold text-slate-600 px-2.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
             🛒 Checkout
           </Link>
+
+          {/* 🔔 Notifikasi */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                setShowNotifications((v) => !v);
+                if (!showNotifications) markNotificationsRead();
+              }}
+              className="relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
+              title="Notifikasi pesanan"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-slate-600">
+                <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+              </svg>
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white">{unreadCount}</span>
+              )}
+            </button>
+            {showNotifications && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)}></div>
+                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
+                  <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                    <p className="text-xs font-black text-slate-900">Notifikasi Pesanan</p>
+                    {notifications.length > 0 && (
+                      <button onClick={() => { localStorage.removeItem(`notifications_${userSession.phone}`); setNotifications([]); }} className="text-[10px] font-bold text-slate-400 hover:text-red-500 transition cursor-pointer">Hapus Semua</button>
+                    )}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto">
+                    {notifications.length === 0 ? (
+                      <p className="text-center text-xs text-slate-400 font-medium py-8">Belum ada notifikasi 🎉</p>
+                    ) : (
+                      notifications.map((n) => {
+                        const notifColor = n.status === 'Diproses' ? 'bg-blue-50 border-blue-100' : n.status === 'Selesai' ? 'bg-emerald-50 border-emerald-100' : 'bg-amber-50 border-amber-100';
+                        const dotColor = n.status === 'Diproses' ? 'bg-blue-500' : n.status === 'Selesai' ? 'bg-emerald-500' : 'bg-amber-500';
+                        return (
+                          <div key={n.id} className={`flex items-start gap-3 px-4 py-3 border-b border-slate-50 last:border-0 ${notifColor}`}>
+                            <span className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${dotColor}`}></span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-bold text-slate-800 leading-relaxed">{n.message}</p>
+                              <p className="text-[10px] text-slate-400 font-medium mt-0.5">{new Date(n.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
           <div className="flex items-center gap-2 bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-xl">
             <div className="w-6 h-6 bg-orange-600 text-white rounded-lg flex items-center justify-center font-black text-[10px] uppercase">
               {userSession?.name ? userSession.name.charAt(0) : 'U'}
@@ -307,7 +399,7 @@ export default function OrdersPage() {
             </svg>
             <input type="text" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} placeholder="Cari ID pesanan atau nama..." className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
           </div>
-          <button onClick={fetchOrders} title="Muat ulang" className="w-9 h-9 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:border-orange-200 transition cursor-pointer">
+          <button onClick={() => { fetchOrders(); fetchNotifications(); }} title="Muat ulang" className="w-9 h-9 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:border-orange-200 transition cursor-pointer">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" /></svg>
           </button>
         </div>
@@ -326,8 +418,57 @@ export default function OrdersPage() {
           ))}
         </div>
 
-        {/* Orders Table */}
-        <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+        {/* Mobile Cards — tampil di bawah sm */}
+        <div className="sm:hidden space-y-3">
+          {loadingOrders ? (
+            <div className="bg-white rounded-3xl py-20 text-center text-slate-400 text-xs font-bold border border-slate-100 shadow-sm">Memuat data pesanan...</div>
+          ) : filteredOrders.length === 0 ? (
+            <div className="bg-white rounded-3xl py-16 text-center text-slate-400 font-medium text-xs border border-slate-100 shadow-sm">
+              {orders.length === 0 ? 'Anda belum memiliki pesanan.' : 'Tidak ada pesanan yang cocok.'}
+            </div>
+          ) : (
+            filteredOrders.map((o) => {
+              const statusBg = o.status === 'Selesai' ? 'bg-emerald-50 border-emerald-200' : o.status === 'Diproses' ? 'bg-blue-50 border-blue-200' : 'bg-amber-50 border-amber-200';
+              const statusText = o.status === 'Selesai' ? 'text-emerald-700' : o.status === 'Diproses' ? 'text-blue-700' : 'text-amber-700';
+              const statusDot = o.status === 'Selesai' ? 'bg-emerald-500' : o.status === 'Diproses' ? 'bg-blue-500 animate-pulse' : 'bg-amber-500 animate-pulse';
+              return (
+                <div key={o.id} className={`bg-white rounded-3xl border shadow-sm overflow-hidden transition hover:shadow-md ${o.status === 'Selesai' ? 'border-emerald-100' : o.status === 'Diproses' ? 'border-blue-100' : 'border-amber-100'}`}>
+                  {/* Status banner */}
+                  <div className={`px-4 py-2.5 flex items-center justify-between ${statusBg}`}>
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full ${statusDot}`}></span>
+                      <span className={`text-[11px] font-black ${statusText}`}>{o.status}</span>
+                    </div>
+                    <span className="text-[10px] font-bold text-slate-500">#{o.id}</span>
+                  </div>
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-black text-slate-900">{o.buyer_name}</p>
+                      <p className="text-sm font-black text-orange-600">Rp {Number(o.total_price).toLocaleString('id-ID')}</p>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black inline-flex items-center gap-1 ${paymentBadgeClass(o.payment_method)}`}>
+                        {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                      </span>
+                      <span className="text-[10px] font-medium text-slate-400">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button onClick={() => setViewingOrder(o)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black hover:bg-slate-200 transition cursor-pointer">
+                        Detail
+                      </button>
+                      <button onClick={() => setDeleteTarget(o)} disabled={deletingOrderId === o.id} className="py-2.5 px-4 rounded-xl bg-red-50 text-red-500 text-[11px] font-black hover:bg-red-100 transition cursor-pointer disabled:opacity-40">
+                        Hapus
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Orders Table — desktop only */}
+        <div className="hidden sm:block bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
           {loadingOrders ? (
             <div className="py-20 text-center text-slate-400 text-xs font-bold">Memuat data pesanan...</div>
           ) : (
