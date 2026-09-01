@@ -221,12 +221,20 @@ export default function AuthPage() {
                   <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Alamat Pengiriman</label>
                   <textarea 
                     required 
-                    rows={2}
+                    rows={3}
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Alamat lengkap kamu" 
+                    placeholder="Contoh: Jl. Sudirman No. 123, RT 01/RW 02, Kelurahan X, Kecamatan Y, Kota Z, Jawa Barat" 
                     className="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 text-xs font-medium text-slate-900 bg-slate-50/50" 
                   />
+                  <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
+                    <p className="text-[10px] text-amber-700 font-bold leading-relaxed">
+                      ⚠️ Isi alamat dengan <span className="font-black">LENGKAP</span>: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, <span className="font-black">kota/kabupaten</span>, dan <span className="font-black">provinsi</span>.
+                    </p>
+                    <p className="text-[10px] text-amber-600/80 font-medium mt-1 leading-relaxed">
+                      Alamat lengkap dibutuhkan untuk menghitung estimasi ongkir secara akurat berdasarkan jarak dari toko kami di Jakarta.
+                    </p>
+                  </div>
                 </div>
 
                 <div>

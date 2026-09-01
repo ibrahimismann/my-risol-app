@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
+import { calculateShippingCost, type ShippingOption } from '@/Lib/shipping';
 
 const QUICK_MENUS = [
   { id: 9001, name: 'Risol Vegetables', price: 2500, priceFormatted: 'Rp 2.500' },
@@ -16,13 +17,23 @@ type CheckoutStage = 'form' | 'qris_waiting' | 'receipt';
 
 export default function CheckoutPage() {
   const [cart, setCart] = useState<any[]>([]);
-  const [userData, setUserData] = useState({ name: '', phone: '', address: '' });
+  const [userData, setUserData] = useState({ name: '', email: '', phone: '', address: '' });
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
 
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(null);
   const [checkoutStage, setCheckoutStage] = useState<CheckoutStage>('form');
   const [lastOrder, setLastOrder] = useState<any>(null);
+
+  // Shipping state
+  const [shippingOption, setShippingOption] = useState<ShippingOption>('pickup');
+  const [shippingData, setShippingData] = useState<{
+    cost: number;
+    distance: number | null;
+    estimatedTime: string;
+    error?: string;
+    loading: boolean;
+  }>({ cost: 0, distance: null, estimatedTime: '-', loading: false });
 
   useEffect(() => {
     const loadCartAndUser = () => {
@@ -34,6 +45,7 @@ export default function CheckoutPage() {
           const parsed = JSON.parse(session);
           setUserData({
             name: parsed.name || '',
+            email: parsed.email || '',
             phone: parsed.phone || '',
             address: parsed.address || '',
           });
@@ -67,6 +79,28 @@ export default function CheckoutPage() {
       window.removeEventListener('pageshow', loadCartAndUser);
     };
   }, []);
+
+  // Hitung ongkir otomatis ketika alamat berubah (debounce 800ms)
+  useEffect(() => {
+    if (shippingOption !== 'delivery') return;
+    if (!userData.address || userData.address.trim().length < 5) {
+      setShippingData({ cost: 0, distance: null, estimatedTime: '-', error: 'Alamat terlalu pendek', loading: false });
+      return;
+    }
+
+    setShippingData((prev) => ({ ...prev, loading: true, error: undefined }));
+
+    const timer = setTimeout(async () => {
+      try {
+        const result = await calculateShippingCost(userData.address);
+        setShippingData({ ...result, loading: false });
+      } catch {
+        setShippingData({ cost: 0, distance: null, estimatedTime: '-', error: 'Gagal menghitung ongkir', loading: false });
+      }
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [userData.address, shippingOption]);
 
   const getCartKey = () => {
     const session = localStorage.getItem('user_session');
@@ -116,7 +150,7 @@ export default function CheckoutPage() {
   };
 
   const subtotal = cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-  const shippingCost = subtotal > 0 ? 10000 : 0;
+  const shippingCost = shippingOption === 'delivery' ? (subtotal > 0 ? shippingData.cost : 0) : 0;
   const totalPayment = subtotal + shippingCost;
 
   const generateWhatsAppMessage = () => {
@@ -133,9 +167,17 @@ export default function CheckoutPage() {
 
     message += `\n*Rincian Biaya:*\n`;
     message += `- Subtotal Produk: Rp ${subtotal.toLocaleString('id-ID')}\n`;
-    message += `- Estimasi Ongkir: Rp ${shippingCost.toLocaleString('id-ID')}\n`;
+    if (shippingOption === 'pickup') {
+      message += `- Pengiriman: *Ambil Sendiri di Toko (GRATIS)*\n`;
+    } else {
+      message += `- Pengiriman: *Diantar ke Lokasi*\n`;
+      message += `- Estimasi Ongkir: Rp ${shippingCost.toLocaleString('id-ID')}\n`;
+      if (shippingData.distance) {
+        message += `- Jarak: ${shippingData.distance} km dari toko\n`;
+      }
+    }
     message += `- *Total Pembayaran: Rp ${totalPayment.toLocaleString('id-ID')}*\n\n`;
-    message += `Metode Pembayaran: COD (Bayar di Tempat)\n\n`;
+    message += `Metode Pembayaran: ${paymentMethod === 'COD' ? 'COD (Bayar di Tempat)' : 'QRIS (Bayar via QR Code)'}\n\n`;
     message += `Mohon segera diproses ya kak, terima kasih!`;
     return message;
   };
@@ -177,6 +219,9 @@ export default function CheckoutPage() {
     items: cart.map((item) => ({ ...item })),
     subtotal,
     shippingCost,
+    shippingOption,
+    shippingDistance: shippingData.distance,
+    shippingEstimatedTime: shippingData.estimatedTime,
     total: totalPayment,
     paymentMethod: method,
     status,
@@ -199,6 +244,7 @@ export default function CheckoutPage() {
         .from('orders')
         .insert({
           buyer_name: userData.name || '-',
+          email: userData.email || '',
           phone: userData.phone || '-',
           address: userData.address || '-',
           payment_method: 'COD',
@@ -263,6 +309,7 @@ export default function CheckoutPage() {
       items: cart.map((item) => ({ ...item })),
       subtotal,
       shippingCost,
+      shippingOption,
       created_at: new Date().toISOString(),
     };
     localStorage.setItem('qris_pending_order', JSON.stringify(pendingData));
@@ -362,7 +409,7 @@ export default function CheckoutPage() {
               </span>
               <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-3">Detail Pengiriman</h2>
               <p className="text-xs text-slate-500 mt-1 font-medium">
-                Pesanan akan dikirimkan sesuai data profil aktif Anda.
+                Pilih cara pengiriman dan pastikan alamat Anda sudah lengkap.
               </p>
             </div>
 
@@ -397,9 +444,106 @@ export default function CheckoutPage() {
                   placeholder="Alamat jalan, nomor rumah, patokan"
                 />
               </div>
+              <div>
+                <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2">Opsi Pengiriman</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShippingOption('pickup')}
+                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
+                      shippingOption === 'pickup'
+                        ? 'border-emerald-500 bg-emerald-50/60 shadow-md shadow-emerald-500/10 scale-[1.02]'
+                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      shippingOption === 'pickup' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                    }`}>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                    </div>
+                    <div className="text-center">
+                      <span className="font-black text-slate-900 block leading-tight">Ambil di Toko</span>
+                      <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">GRATIS</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShippingOption('delivery')}
+                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
+                      shippingOption === 'delivery'
+                        ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]'
+                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
+                    }`}
+                  >
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      shippingOption === 'delivery' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                    }`}>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 17l4 4 4-4m-4-5v9" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20.893 13.393l-1.135-1.135a2.252 2.252 0 01-.421-.585l-1.08-2.16a.414.414 0 00-.663-.107.827.827 0 01-.812.21l-1.273-.363a.89.89 0 00-.738.135l-2.38 1.78a.768.768 0 01-1.134-.276l-.428-.717a.768.768 0 01.19-1.108l1.823-1.016a.75.75 0 00.28-.966l-.445-1.168a.768.768 0 01.255-1.014l2.062-.867a.75.75 0 00.314-.614l.126-2.387a.768.768 0 01.583-.674l2.154-.37a.75.75 0 00.627-.457l.558-2.044a.768.768 0 01.72-.531h2.298a.768.768 0 01.72.531l.558 2.044a.75.75 0 00.627.457l2.154.37a.768.768 0 01.583.674l.126 2.387a.75.75 0 00.314.614l2.062.867a.768.768 0 01.255 1.014l-.445 1.168a.768.768 0 01.19.1108z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12" /></svg>
+                    </div>
+                    <div className="text-center">
+                      <span className="font-black text-slate-900 block leading-tight">Diantar ke Lokasi</span>
+                      <span className="text-[10px] text-orange-600 font-bold block mt-0.5">Bayar Ongkir</span>
+                    </div>
+                  </button>
+                </div>
+
+                {shippingOption === 'delivery' && (
+                  <div className="mt-3 p-3 bg-blue-50 border border-blue-200/60 rounded-xl">
+                    {shippingData.loading ? (
+                      <div className="flex items-center gap-2">
+                        <span className="w-4 h-4 border-2 border-blue-200 border-t-blue-600 rounded-full animate-spin"></span>
+                        <span className="text-[10px] text-blue-700 font-bold">Menghitung estimasi ongkir...</span>
+                      </div>
+                    ) : shippingData.error ? (
+                      <div className="flex items-start gap-2">
+                        <svg className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
+                        <div>
+                          <p className="text-[10px] text-red-600 font-bold">{shippingData.error}</p>
+                          <p className="text-[10px] text-slate-500 font-medium mt-1">Pastikan alamat sudah lengkap: jalan, nomor, kota, provinsi.</p>
+                        </div>
+                      </div>
+                    ) : shippingData.distance !== null ? (
+                      <div className="space-y-1.5">
+                        <div className="flex justify-between items-center">
+                          <span className="text-[10px] text-blue-700 font-bold inline-flex items-center gap-1.5"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" /></svg> Jarak dari Toko</span>
+                          <span className="text-[10px] text-blue-900 font-black">{shippingData.distance} km</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-[10px] text-blue-700 font-bold inline-flex items-center gap-1.5"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Estimasi Waktu</span>
+                          <span className="text-[10px] text-blue-900 font-black">{shippingData.estimatedTime}</span>
+                        </div>
+                        <div className="flex justify-between items-center pt-1 border-t border-blue-200/60">
+                          <span className="text-[10px] text-blue-700 font-bold inline-flex items-center gap-1.5"><svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> Estimasi Ongkir</span>
+                          <span className="text-xs text-orange-600 font-black">Rp {shippingData.cost.toLocaleString('id-ID')}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[10px] text-blue-600 font-medium">
+                        Isi alamat lengkap di atas untuk melihat estimasi ongkir.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {shippingOption === 'pickup' && (
+                  <div className="mt-3 p-3 bg-emerald-50 border border-emerald-200/60 rounded-xl">
+                    <div className="flex items-start gap-2">
+                      <div className="w-6 h-6 rounded-lg bg-emerald-100 flex items-center justify-center shrink-0 mt-0.5">
+                        <svg className="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-emerald-700 font-bold">Ambil sendiri di toko — GRATIS!</p>
+                        <p className="text-[10px] text-emerald-600/80 font-medium mt-0.5">Datang langsung ke toko kami di Jakarta untuk mengambil pesanan.</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="pt-2">
                 <Link href="/profile" className="text-orange-600 font-extrabold hover:text-orange-700 hover:underline inline-flex items-center gap-1 transition">
-                  ✏️ Edit profil permanen di pengaturan akun &rarr;
+                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg> Edit profil permanen di pengaturan akun &rarr;
                 </Link>
               </div>
             </div>
@@ -499,15 +643,22 @@ export default function CheckoutPage() {
                 <span className="font-bold text-slate-800">Rp {subtotal.toLocaleString('id-ID')}</span>
               </div>
               <div className="flex justify-between text-slate-500 font-medium">
-                <span>Estimasi Ongkir</span>
-                <span className="font-bold text-slate-800">Rp {shippingCost.toLocaleString('id-ID')}</span>
+                <span>{shippingOption === 'pickup' ? 'Ongkir (Ambil di Toko)' : 'Estimasi Ongkir'}</span>
+                <span className={`font-bold ${shippingOption === 'pickup' ? 'text-emerald-600' : 'text-slate-800'}`}>
+                  {shippingOption === 'pickup' ? 'GRATIS' : `Rp ${shippingCost.toLocaleString('id-ID')}`}
+                </span>
               </div>
+              {shippingOption === 'delivery' && shippingData.distance !== null && (
+                <div className="flex justify-between text-slate-400 text-[10px] font-medium">
+                  <span>Jarak dari toko</span>
+                  <span>{shippingData.distance} km · ~{shippingData.estimatedTime}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-black text-slate-900 pt-3 border-t border-slate-100">
                 <span>Total Pembayaran</span>
                 <span className="text-orange-600 text-base">Rp {totalPayment.toLocaleString('id-ID')}</span>
               </div>
 
-              {/* PILIH METODE PEMBAYARAN */}
               <div className="pt-2">
                 <label className="block font-extrabold uppercase tracking-wider text-slate-700 mb-2.5">Metode Pembayaran</label>
                 <div className="grid grid-cols-2 gap-3">
@@ -515,17 +666,15 @@ export default function CheckoutPage() {
                     type="button"
                     onClick={() => setPaymentMethod('COD')}
                     className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
-                      paymentMethod === 'COD' 
-                        ? 'border-emerald-500 bg-emerald-50/60 shadow-md shadow-emerald-500/10 scale-[1.02]' 
+                      paymentMethod === 'COD'
+                        ? 'border-emerald-500 bg-emerald-50/60 shadow-md shadow-emerald-500/10 scale-[1.02]'
                         : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
                     }`}
                   >
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
                       paymentMethod === 'COD' ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
                     }`}>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                      </svg>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                     </div>
                     <div className="text-center">
                       <span className="font-black text-slate-900 block leading-tight">COD</span>
@@ -537,17 +686,15 @@ export default function CheckoutPage() {
                     type="button"
                     onClick={() => setPaymentMethod('QRIS')}
                     className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
-                      paymentMethod === 'QRIS' 
-                        ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]' 
+                      paymentMethod === 'QRIS'
+                        ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]'
                         : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
                     }`}
                   >
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
                       paymentMethod === 'QRIS' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
                     }`}>
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
-                      </svg>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                     </div>
                     <div className="text-center">
                       <span className="font-black text-slate-900 block leading-tight">QRIS</span>
@@ -558,19 +705,17 @@ export default function CheckoutPage() {
               </div>
 
               {paymentMethod === 'COD' && (
-                <a 
+                <a
                   href={waUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={handleCodCheckout}
                   className={`w-full mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2.5 text-center block ${
-                    cart.length === 0 || isSubmittingOrder ? 'opacity-50 pointer-events-none' : 'cursor-pointer hover:scale-[1.01]'
+                    cart.length === 0 || isSubmittingOrder || (shippingOption === 'delivery' && (shippingData.loading || shippingData.error)) ? 'opacity-50 pointer-events-none' : 'cursor-pointer hover:scale-[1.01]'
                   }`}
                 >
-                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                  </svg>
-                  <span>{isSubmittingOrder ? '⏳ Menyimpan Pesanan...' : 'Pesan Sekarang via WhatsApp'}</span>
+                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                  <span>{isSubmittingOrder ? 'Menyimpan Pesanan...' : 'Pesan Sekarang via WhatsApp'}</span>
                 </a>
               )}
 
@@ -578,13 +723,11 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   onClick={startQrisPayment}
-                  disabled={cart.length === 0 || isSubmittingOrder}
+                  disabled={cart.length === 0 || isSubmittingOrder || (shippingOption === 'delivery' && (shippingData.loading || !!shippingData.error))}
                   className="w-full mt-3 bg-orange-600 hover:bg-orange-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer hover:scale-[1.01]"
                 >
-                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
-                  </svg>
-                  <span>{isSubmittingOrder ? '⏳ Menyiapkan Pembayaran...' : 'Lanjutkan ke Pembayaran QRIS'}</span>
+                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
+                  <span>{isSubmittingOrder ? 'Menyiapkan Pembayaran...' : 'Lanjutkan ke Pembayaran QRIS'}</span>
                 </button>
               )}
 
@@ -639,13 +782,13 @@ export default function CheckoutPage() {
             </div>
 
             {qrisPollingError && (
-              <p className="text-[10px] text-red-500 font-bold">⚠️ Gagal memeriksa status pembayaran. Memeriksa ulang otomatis...</p>
+              <div className="flex items-center gap-2 justify-center"><svg className="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg><p className="text-[10px] text-red-500 font-bold">Gagal memeriksa status pembayaran. Memeriksa ulang otomatis...</p></div>
             )}
 
             <div className="bg-amber-50 border border-amber-100 rounded-2xl p-3.5 text-left">
-              <p className="text-[10px] text-amber-800 font-medium leading-relaxed">
-                💡 Kalau sudah membayar tapi status tidak berubah dalam beberapa menit, hubungi admin lewat WhatsApp dan sertakan nomor referensi di atas sebagai bukti.
-              </p>
+              <div className="flex items-start gap-2"><svg className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg><p className="text-[10px] text-amber-800 font-medium leading-relaxed">
+                Kalau sudah membayar tapi status tidak berubah dalam beberapa menit, hubungi admin lewat WhatsApp dan sertakan nomor referensi di atas sebagai bukti.
+              </p></div>
             </div>
 
             <button
@@ -699,9 +842,7 @@ export default function CheckoutPage() {
             {lastOrder.paymentMethod === 'QRIS' ? (
               <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
-                  </svg>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                 </div>
                 <div>
                   <p className="text-xs font-black text-emerald-700">Pembayaran QRIS sudah dikonfirmasi admin</p>
@@ -713,14 +854,12 @@ export default function CheckoutPage() {
             ) : (
               <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-emerald-600/30">
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                  </svg>
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                 </div>
                 <div>
                   <p className="text-xs font-black text-amber-700">Pembayaran dilakukan saat barang tiba (COD)</p>
                   <p className="text-[10px] text-amber-700/80 font-medium leading-relaxed mt-0.5">
-                    Siapkan uang pas sejumlah total pembayaran di bawah untuk diserahkan ke kurir/admin saat pesanan diantar.
+                    Siapkan uang pas sejumlah total pembayaran untuk diserahkan ke kurir/admin saat pesanan diantar.
                   </p>
                 </div>
               </div>
@@ -741,18 +880,14 @@ export default function CheckoutPage() {
                   {lastOrder.paymentMethod === 'QRIS' ? (
                     <>
                       <span className="w-4 h-4 rounded-md bg-orange-500 text-white flex items-center justify-center">
-                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
-                        </svg>
+                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                       </span>
                       QRIS
                     </>
                   ) : (
                     <>
                       <span className="w-4 h-4 rounded-md bg-emerald-600 text-white flex items-center justify-center">
-                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path>
-                        </svg>
+                        <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                       </span>
                       COD
                     </>
@@ -792,9 +927,17 @@ export default function CheckoutPage() {
                 <span>Rp {lastOrder.subtotal.toLocaleString('id-ID')}</span>
               </div>
               <div className="flex justify-between text-xs text-slate-500 font-medium">
-                <span>Ongkir</span>
-                <span>Rp {lastOrder.shippingCost.toLocaleString('id-ID')}</span>
+                <span>{lastOrder.shippingOption === 'pickup' ? 'Ongkir (Ambil di Toko)' : 'Ongkir'}</span>
+                <span className={lastOrder.shippingOption === 'pickup' ? 'text-emerald-600 font-bold' : ''}>
+                  {lastOrder.shippingOption === 'pickup' ? 'GRATIS' : `Rp ${lastOrder.shippingCost.toLocaleString('id-ID')}`}
+                </span>
               </div>
+              {lastOrder.shippingOption === 'delivery' && lastOrder.shippingDistance && (
+                <div className="flex justify-between text-[10px] text-slate-400 font-medium">
+                  <span>Jarak dari toko</span>
+                  <span>{lastOrder.shippingDistance} km · ~{lastOrder.shippingEstimatedTime}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-black text-slate-900 pt-2 border-t border-slate-100">
                 <span>Total</span>
                 <span className="text-orange-600">Rp {lastOrder.total.toLocaleString('id-ID')}</span>

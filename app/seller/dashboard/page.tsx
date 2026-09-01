@@ -20,6 +20,7 @@ interface DbProduct {
 interface Order {
   id: number;
   buyer_name: string;
+  email?: string;
   phone: string;
   address: string;
   payment_method: string;
@@ -293,6 +294,23 @@ export default function SellerDashboardPage() {
     setLoadingOrders(false);
   };
 
+  // Helper: kirim email notifikasi pesanan siap antar (fire & forget)
+  const sendOrderReadyEmail = (order: Order) => {
+    if (!order.email) return; // ga ada email di data order, skip
+    fetch('/api/send-order-ready', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: order.buyer_name,
+        email: order.email,
+        orderId: order.id,
+        totalPrice: order.total_price,
+        paymentMethod: order.payment_method,
+        address: order.address,
+      }),
+    }).catch(() => {});
+  };
+
   const updateOrderStatus = async (id: number, newStatus: string) => {
     setUpdatingOrderId(id);
     const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', id);
@@ -316,6 +334,10 @@ export default function SellerDashboardPage() {
           createdAt: new Date().toISOString(),
         });
         localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+      }
+      // Kirim email notifikasi jika status = Selesai
+      if (newStatus === 'Selesai' && updatedOrder) {
+        sendOrderReadyEmail(updatedOrder);
       }
     }
     setUpdatingOrderId(null);
@@ -348,6 +370,13 @@ export default function SellerDashboardPage() {
           localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
         }
       });
+      // Kirim email notifikasi untuk setiap pesanan yang diselesaikan
+      if (newStatus === 'Selesai') {
+        selectedOrderIds.forEach((orderId) => {
+          const order = orders.find((o) => o.id === orderId);
+          if (order) sendOrderReadyEmail(order);
+        });
+      }
       setSelectedOrderIds([]);
     }
     setBulkUpdating(false);

@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { data, error } = await resend.emails.send({
-      from: 'RisolPro Store <onboarding@resend.dev>',
+      from: `RisolPro Store <${process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
       to: [email],
       subject: `Selamat Datang di RisolPro, ${name}! 🎉`,
       html: `

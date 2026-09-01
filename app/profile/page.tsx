@@ -105,8 +105,17 @@ export default function ProfilePage() {
                 rows={3}
                 value={address} 
                 onChange={(e) => setAddress(e.target.value)} 
+                placeholder="Contoh: Jl. Sudirman No. 123, RT 01/RW 02, Kelurahan X, Kecamatan Y, Kota Z, Jawa Barat"
                 className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 resize-none"
               />
+              <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
+                <p className="text-[10px] text-amber-700 font-bold leading-relaxed">
+                  ⚠️ Isi alamat dengan LENGKAP: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, dan provinsi.
+                </p>
+                <p className="text-[10px] text-amber-600/80 font-medium mt-1 leading-relaxed">
+                  Alamat lengkap diperlukan untuk menghitung estimasi ongkir secara akurat berdasarkan jarak dari toko kami di Jakarta.
+                </p>
+              </div>
             </div>
 
             <div className="pt-4 flex gap-3">
