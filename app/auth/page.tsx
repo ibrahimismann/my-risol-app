@@ -154,25 +154,26 @@ export default function AuthPage() {
       <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-orange-100/60 blur-3xl pointer-events-none"></div>
       <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-amber-100/60 blur-3xl pointer-events-none"></div>
 
-      <nav className="relative flex items-center justify-between px-6 py-4 bg-white/90 backdrop-blur-md border-b border-slate-100">
-        <div className="flex items-center gap-2.5">
-          <span className="bg-gradient-to-tr from-orange-600 to-amber-500 text-white font-black w-8 h-8 rounded-xl flex items-center justify-center text-xs shadow-md shadow-orange-500/20">RP</span>
-          <span className="font-black text-slate-800 text-base">RisolPro &bull; Store</span>
+      <nav className="relative flex items-center justify-between px-3 sm:px-6 py-3 sm:py-4 bg-white/90 backdrop-blur-md border-b border-slate-100">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <span className="bg-gradient-to-tr from-orange-600 to-amber-500 text-white font-black w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center text-[10px] sm:text-xs shadow-md shadow-orange-500/20">RP</span>
+          <span className="font-black text-slate-800 text-sm sm:text-base">RisolPro &bull; Store</span>
         </div>
-        <Link href="/" className="text-xs font-bold text-slate-500 hover:text-orange-600 transition">
-          &larr; Kembali ke Beranda
+        <Link href="/" className="text-[10px] sm:text-xs font-bold text-slate-500 hover:text-orange-600 transition">
+          <span className="hidden sm:inline">&larr; Kembali ke Beranda</span>
+          <span className="sm:hidden">&larr; Beranda</span>
         </Link>
       </nav>
 
       {/* Form Card */}
-      <div className="relative flex items-center justify-center px-4 py-10">
-        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-8">
-          <div className="text-center mb-6">
-            <div className="w-12 h-12 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+      <div className="relative flex items-center justify-center px-4 py-6 sm:py-10">
+        <div className="max-w-md w-full bg-white rounded-3xl shadow-xl shadow-slate-200/60 border border-slate-100 p-5 sm:p-8">
+          <div className="text-center mb-5 sm:mb-6">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 mx-auto mb-3 sm:mb-4 rounded-2xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20 text-xs">
               RP
             </div>
-            <h1 className="text-2xl font-black text-slate-900 mb-1">RisolPro <span className="text-orange-600">&bull; App</span></h1>
-            <p className="text-xs text-slate-500 font-medium">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900 mb-1">RisolPro <span className="text-orange-600">&bull; App</span></h1>
+            <p className="text-[11px] sm:text-xs text-slate-500 font-medium">
               {isLogin ? 'Masuk dengan akun yang telah didaftarkan' : 'Daftar akun baru untuk mulai berbelanja'}
             </p>
           </div>

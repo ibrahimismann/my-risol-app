@@ -388,19 +388,19 @@ export default function Home() {
       )}
 
       {/* 🚀 NAVBAR MODERN */}
-      <nav className="flex justify-between items-center px-6 md:px-12 py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
-        <div className="flex items-center gap-3">
+      <nav className="flex justify-between items-center px-3 sm:px-6 md:px-12 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button 
             onClick={() => setIsSidebarOpen(true)}
-            className="w-9 h-9 bg-slate-100 hover:bg-orange-50 hover:text-orange-600 text-slate-700 rounded-xl flex items-center justify-center transition cursor-pointer border border-slate-200 shadow-2xs"
+            className="w-8 h-8 sm:w-9 sm:h-9 bg-slate-100 hover:bg-orange-50 hover:text-orange-600 text-slate-700 rounded-xl flex items-center justify-center transition cursor-pointer border border-slate-200 shadow-2xs"
           >
-            <svg className="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 6h16M4 12h16M4 18h16"/></svg>
+            <svg className="w-4 h-4 sm:w-4.5 sm:h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M4 6h16M4 12h16M4 18h16"/></svg>
           </button>
 
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20 text-xs">
             RP
           </div>
-          <div>
+          <div className="hidden xs:block">
             <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900 leading-none">
               RisolPro <span className="text-orange-600 font-extrabold">&bull; Store</span>
             </h1>
@@ -415,21 +415,21 @@ export default function Home() {
           <a href="#testimonials" className="relative py-1 hover:text-orange-600 transition-colors after:content-[''] after:absolute after:left-0 after:-bottom-0.5 after:h-0.5 after:w-0 after:bg-orange-600 after:rounded-full hover:after:w-full after:transition-all after:duration-300">Ulasan</a>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3">
           {isMounted && (
             userSession ? (
               <div className="relative">
                 <button 
                   onClick={() => setShowProfileDropdown(!showProfileDropdown)}
-                  className="flex items-center gap-2 bg-slate-100/80 hover:bg-slate-200/80 border border-slate-200 px-3 py-1.5 rounded-xl transition cursor-pointer"
+                  className="flex items-center gap-1.5 sm:gap-2 bg-slate-100/80 hover:bg-slate-200/80 border border-slate-200 px-2 sm:px-3 py-1.5 rounded-xl transition cursor-pointer"
                 >
-                  <div className="w-6 h-6 bg-orange-600 text-white rounded-lg flex items-center justify-center font-black text-[10px] uppercase">
+                  <div className="w-7 h-7 sm:w-6 sm:h-6 bg-orange-600 text-white rounded-lg flex items-center justify-center font-black text-[10px] uppercase">
                     {userSession.name ? userSession.name.charAt(0) : 'U'}
                   </div>
-                  <span className="text-xs font-bold text-slate-800 max-w-[80px] md:max-w-[110px] truncate">
+                  <span className="text-xs font-bold text-slate-800 max-w-[60px] md:max-w-[110px] truncate hidden sm:inline">
                     {userSession.name || 'Profil'}
                   </span>
-                  <span className="text-[10px] text-slate-400">▼</span>
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">▼</span>
                 </button>
 
                 {showProfileDropdown && (
@@ -490,13 +490,13 @@ export default function Home() {
             <div className="relative" data-notif-dropdown>
               <button 
                 onClick={() => { setShowNotifDropdown(!showNotifDropdown); if (!showNotifDropdown) markNotificationsRead(); }}
-                className="relative flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 px-3 py-2 rounded-xl text-xs font-bold hover:bg-slate-50 hover:border-slate-300 transition shadow-xs cursor-pointer"
+                className="relative flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 p-2 sm:px-3 sm:py-2 rounded-xl text-xs font-bold hover:bg-slate-50 hover:border-slate-300 transition shadow-xs cursor-pointer"
                 title="Notifikasi Pesanan"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
                   <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
                 </svg>
-                <span className="hidden sm:inline">Pesanan</span>
+                <span className="hidden md:inline">Pesanan</span>
                 {unreadCount > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
                     {unreadCount}
@@ -549,9 +549,9 @@ export default function Home() {
           )}
           <button 
             onClick={() => setIsCartOpen(true)}
-            className="relative flex items-center gap-1.5 bg-slate-900 text-white px-3.5 py-2 rounded-xl text-xs font-bold hover:bg-slate-800 transition shadow-xs cursor-pointer"
+            className="relative flex items-center gap-1.5 bg-slate-900 text-white p-2 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold hover:bg-slate-800 transition shadow-xs cursor-pointer"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg> <span className="hidden sm:inline">Keranjang</span>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg> <span className="hidden md:inline">Keranjang</span>
             {totalItems > 0 && (
               <span className="absolute -top-1.5 -right-1.5 bg-orange-600 text-white text-[10px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
                 {totalItems}
@@ -627,7 +627,7 @@ export default function Home() {
       )}
 
       {/* 🎉 BANNER MARQUEE */}
-      <div className="relative bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900 py-2.5 overflow-hidden whitespace-nowrap shadow-inner flex items-center border-b border-orange-500/20">
+      <div className="relative bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900 py-2 sm:py-2.5 overflow-hidden whitespace-nowrap shadow-inner flex items-center border-b border-orange-500/20">
         <div className="inline-block animate-marquee font-black text-xs md:text-sm tracking-wide">
           <span> Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
           <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
@@ -641,22 +641,21 @@ export default function Home() {
       </div>
 
       {/* 🌟 HERO SECTION */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 text-white py-24 px-6 text-center">
+      <header className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 text-white py-16 sm:py-24 px-4 sm:px-6 text-center">
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:20px_20px]"></div>
         <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-white/10 blur-3xl"></div>
         <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-amber-300/20 blur-3xl"></div>
 
-        <div className="relative max-w-4xl mx-auto">
-          <span className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md text-white text-xs font-extrabold px-4 py-2 rounded-full uppercase tracking-wider mb-6 border border-white/20 shadow-inner">
+        <div className="relative max-w-4xl mx-auto">            <span className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md text-white text-[10px] sm:text-xs font-extrabold px-3 sm:px-4 py-1.5 sm:py-2 rounded-full uppercase tracking-wider mb-4 sm:mb-6 border border-white/20 shadow-inner">
              10+ Varian Kuliner Tradisional Modern Kelas Premium
           </span>
-          <h2 className="text-4xl md:text-6xl font-black tracking-tight mb-6 leading-[1.15]">
+          <h2 className="text-2xl sm:text-4xl md:text-6xl font-black tracking-tight mb-4 sm:mb-6 leading-[1.15]">
             Risol Renyah, Lembut & <span className="text-amber-200">Lumer di Setiap Gigitan</span>
           </h2>
-          <p className="text-orange-100 text-sm md:text-base leading-relaxed max-w-2xl mx-auto mb-10 font-medium">
+          <p className="text-orange-100 text-xs sm:text-sm md:text-base leading-relaxed max-w-2xl mx-auto mb-6 sm:mb-10 font-medium px-2">
             Jelajahi 10 pilihan varian rasa terbaik buatan rumah yang diolah secara higienis setiap hari.
           </p>
-          <div className="flex flex-col sm:flex-row justify-center gap-4 mb-12">
+          <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-8 sm:mb-12">
             <a href="#menu" className="group relative inline-flex items-center justify-center gap-2 bg-white text-orange-600 font-black px-8 py-4 rounded-2xl text-xs uppercase tracking-wider shadow-xl hover:shadow-2xl hover:bg-orange-50 transition-all duration-300 transform hover:-translate-y-0.5 overflow-hidden">
               <span className="relative z-10">Geser Katalog Menu</span>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="relative z-10 w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1">
@@ -666,12 +665,12 @@ export default function Home() {
           </div>
 
           {/* Strip Kepercayaan — memakai data yang sama dengan bagian statistik di bawah */}
-          <div className="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-white/90">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-8 gap-y-2 sm:gap-y-3 text-white/90 px-2">
             <div className="flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0">
                 <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
               </svg>
-              <span className="text-xs font-bold">4.9/5 dari 500+ Ulasan</span>
+              <span className="text-[10px] sm:text-xs font-bold">4.9/5 dari 500+ Ulasan</span>
             </div>
             <div className="w-px h-4 bg-white/25 hidden sm:block"></div>
             <div className="flex items-center gap-2">
@@ -679,25 +678,25 @@ export default function Home() {
                 <path d="M12 22s8-4.5 8-11.8A8 8 0 0012 2a8 8 0 00-8 8.2C4 17.5 12 22 12 22z" />
                 <path d="M9.5 12l1.8 1.8L15 10" />
               </svg>
-              <span className="text-xs font-bold">100% Higienis Tanpa Pengawet</span>
+              <span className="text-[10px] sm:text-xs font-bold">100% Higienis Tanpa Pengawet</span>
             </div>
             <div className="w-px h-4 bg-white/25 hidden sm:block"></div>
             <div className="flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0">
                 <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z" />
               </svg>
-              <span className="text-xs font-bold">Respon Cepat via WhatsApp</span>
+              <span className="text-[10px] sm:text-xs font-bold">Respon Cepat via WhatsApp</span>
             </div>
           </div>
         </div>
       </header>
 
       {/* 📋 KATALOG MENU SECTION (HORIZONTAL SCROLLER / KE SAMPING) */}
-      <main id="menu" className="max-w-7xl mx-auto px-6 py-24">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-12">
+      <main id="menu" className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-6 sm:mb-12">
           <div>
-            <span className="text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">10 Varian Pilihan</span>
-            <h2 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Katalog Menu Geser Kesamping</h2>
+            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">10 Varian Pilihan</span>
+            <h2 className="text-xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Katalog Menu Geser Kesamping</h2>
             <p className="text-slate-500 text-sm mt-2 font-medium">Geser slider ke samping untuk melihat seluruh varian rasa kami.</p>
           </div>
 
@@ -705,12 +704,12 @@ export default function Home() {
 
         {/* 🔍 FILTER KATEGORI — Geser ke samping */}
         <div className="relative mb-6">
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-2 scrollbar-none pr-8" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none pr-8" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
             {['Semua', 'Gurih', 'Pedas', 'Sehat', 'Manis'].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-5 py-2.5 rounded-2xl text-xs font-black transition cursor-pointer whitespace-nowrap shadow-xs ${
+                className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-[11px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap shadow-xs ${
                   selectedCategory === cat 
                     ? 'bg-orange-600 text-white shadow-md shadow-orange-500/20' 
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
@@ -748,16 +747,16 @@ export default function Home() {
 
         {/* ↔️ HORIZONTAL SLIDER CONTAINER */}
         <div 
-          className="flex gap-6 overflow-x-auto pb-8 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth"
+          className="flex gap-4 sm:gap-6 overflow-x-auto pb-8 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth"
           style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
         >
           {filteredProducts.map((p) => (
             <div 
               key={p.id} 
-              className="min-w-[260px] sm:min-w-[300px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
+              className="min-w-[220px] sm:min-w-[280px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
             >
               {/* Gambar Produk */}
-              <div className="h-44 sm:h-52 w-full relative overflow-hidden bg-slate-100">
+              <div className="h-36 sm:h-44 md:h-52 w-full relative overflow-hidden bg-slate-100">
                 <img 
                   src={p.image} 
                   alt={p.name} 
@@ -796,13 +795,13 @@ export default function Home() {
         </div>
 
         {/* 🌟 SECTION FITUR & KEUNGGULAN */}
-        <section id="features" className="my-28">
+        <section id="features" className="my-14 sm:my-28">
           <div className="text-center mb-14 max-w-2xl mx-auto">
             <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-orange-600 bg-orange-50 border border-orange-100 px-4 py-1.5 rounded-full mb-3 shadow-2xs">
               Standar Kualitas Premium
             </span>
-            <h3 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Mengapa RisolPro Selalu Jadi Pilihan Utama?</h3>
-            <p className="text-slate-500 text-sm mt-4 font-medium leading-relaxed">
+            <h3 className="text-xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Mengapa RisolPro Selalu Jadi Pilihan Utama?</h3>
+            <p className="text-slate-500 text-xs sm:text-sm mt-4 font-medium leading-relaxed">
               Dari dapur ke tangan Anda, setiap tahap produksi kami jaga ketat agar risol yang sampai selalu renyah, higienis, dan layak jadi andalan harian.
             </p>
           </div>
@@ -872,7 +871,7 @@ export default function Home() {
           <div className="grid grid-cols-1 lg:grid-cols-6 gap-5 lg:auto-rows-[1fr]">
             
             {/* Kartu 1: Kulit Super Renyah (4 Kolom) */}
-            <div className="lg:col-span-4 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 md:p-10 border border-slate-200/60 bg-white">
+            <div className="lg:col-span-4 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 md:p-10 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 {/* PASTE URL GAMBAR KARTU 1 DI SINI */}
                 <img 
@@ -893,7 +892,7 @@ export default function Home() {
                   </div>
                   <span className="text-xs font-black text-white bg-orange-600 px-3 py-1 rounded-full shadow-md">01</span>
                 </div>
-                <h4 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight mb-3 drop-shadow-[0_2px_10px_rgba(255,255,255,0.9)]">Kulit Super Renyah</h4>
+                <h4 className="text-lg sm:text-2xl md:text-3xl font-black text-slate-900 tracking-tight mb-3 drop-shadow-[0_2px_10px_rgba(255,255,255,0.9)]">Kulit Super Renyah</h4>
                 <p className="text-slate-800 text-sm md:text-base font-bold leading-relaxed max-w-xl drop-shadow-[0_1px_6px_rgba(255,255,255,0.9)]">
                   Diracik dengan formula adonan rahasia agar luarnya renyah tahan lama dan lembut di dalam.
                 </p>
@@ -901,7 +900,7 @@ export default function Home() {
             </div>
 
             {/* Kartu 3: Higienis & Tanpa Pengawet (2 Kolom - Tinggi Menyesuaikan) */}
-            <div className="lg:col-span-2 lg:row-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 md:p-10 border border-slate-800 text-white bg-slate-950">
+            <div className="lg:col-span-2 lg:row-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 md:p-10 border border-slate-800 text-white bg-slate-950">
               <div className="absolute inset-0 z-0">
                 <img 
                   src="https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=800&q=80" 
@@ -921,7 +920,7 @@ export default function Home() {
                   </div>
                   <span className="text-xs font-black text-white bg-emerald-600 px-3 py-1 rounded-full border border-emerald-400 shadow-md">03</span>
                 </div>
-                <h4 className="text-2xl md:text-3xl font-black text-white tracking-tight mb-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">Higienis & Tanpa Pengawet</h4>
+                <h4 className="text-lg sm:text-2xl md:text-3xl font-black text-white tracking-tight mb-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">Higienis & Tanpa Pengawet</h4>
                 <p className="text-slate-100 text-sm font-bold leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
                   Diproduksi di dapur higienis berstandar tinggi dan 100% aman tanpa bahan pengawet kimia.
                 </p>
@@ -934,7 +933,7 @@ export default function Home() {
             </div>
 
             {/* Kartu 2: Isian Melimpah Premium (3 Kolom) */}
-            <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 border border-slate-200/60 bg-white">
+            <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 {/* PASTE URL GAMBAR KARTU 2 DI SINI */}
                 <img 
@@ -962,7 +961,7 @@ export default function Home() {
             </div>
 
             {/* Kartu 4: Frozen Food — Praktis Tinggal Goreng (2 Kolom) */}
-            <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 border border-slate-200/60 bg-white">
+            <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 <img 
                   src="https://i.pinimg.com/736x/3e/68/c4/3e68c445f975467dc54679859c64458d.jpg" 
@@ -989,7 +988,7 @@ export default function Home() {
             </div>
 
             {/* Kartu 5: Harga Bersahabat (3 Kolom) */}
-            <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 border border-slate-200/60 bg-white">
+            <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 <img 
                   src="https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80" 
@@ -1017,7 +1016,7 @@ export default function Home() {
             </div>
 
             {/* Kartu 6: Respon Cepat via WhatsApp (3 Kolom) */}
-            <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-8 border border-slate-200/60 bg-white">
+            <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 <img 
                   src="https://images.unsplash.com/photo-1611746872915-64382b5c76da?auto=format&fit=crop&w=800&q=80" 
@@ -1047,16 +1046,16 @@ export default function Home() {
         </section>
 
         {/* 📖 TENTANG KAMI SECTION */}
-        <section id="about" className="bg-white rounded-3xl border border-slate-100 shadow-sm mb-28 overflow-hidden">
+        <section id="about" className="bg-white rounded-3xl border border-slate-100 shadow-sm mb-14 sm:mb-28 overflow-hidden">
           <div className="grid grid-cols-1 lg:grid-cols-5">
-            <div className="lg:col-span-3 p-8 md:p-16 space-y-6">
+            <div className="lg:col-span-3 p-5 sm:p-8 md:p-16 space-y-5 sm:space-y-6">
               <span className="inline-block text-xs font-extrabold uppercase tracking-widest text-orange-600 bg-orange-50 px-4 py-1.5 rounded-full">
                 Tentang Kami & Visi
               </span>
-              <h3 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight leading-snug">
+              <h3 className="text-xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight leading-snug">
                 Menaikkan Kelas Jajanan <span className="text-orange-600">Pasar Tradisional</span> Indonesia
               </h3>
-              <p className="text-slate-600 text-sm md:text-base leading-relaxed font-medium">
+              <p className="text-slate-600 text-xs sm:text-sm md:text-base leading-relaxed font-medium">
                 RisolPro berawal dari dedikasi mendalam untuk mengangkat kualitas kuliner jajanan tradisional agar memiliki standar penyajian modern, kebersihan terjamin, serta cita rasa luar biasa.
               </p>
               <p className="text-slate-500 text-xs md:text-sm leading-relaxed font-medium">
@@ -1112,7 +1111,7 @@ export default function Home() {
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-12">
             <div>
               <span className="text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">Testimoni</span>
-              <h3 className="text-2xl md:text-3xl font-black text-slate-900">Apa Kata Mereka yang Sudah Mencobanya?</h3>
+              <h3 className="text-lg sm:text-2xl md:text-3xl font-black text-slate-900">Apa Kata Mereka yang Sudah Mencobanya?</h3>
             </div>
 
             <div className="flex items-center gap-4 bg-white border border-slate-100 shadow-sm rounded-2xl px-6 py-4 shrink-0">
@@ -1129,7 +1128,7 @@ export default function Home() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Mayo Spesialnya bener-bener juara! Saus mayonya creamy banget dan kulitnya renyah tahan lama.&quot;</p>
@@ -1143,7 +1142,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Buat yang suka pedas, Risol Pedas Mercon wajib dicoba! Pedasnya nampol tapi nagih banget.&quot;</p>
@@ -1157,7 +1156,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Varian rasanya banyak banget sampai 10 jenis! Anak-anak di rumah paling suka varian Cokelat Lumer.&quot;</p>
@@ -1171,7 +1170,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Keju Mozzarellanya juara banget, lelehan kejunya masih kerasa sampai suapan terakhir. Pasti order lagi!&quot;</p>
@@ -1185,7 +1184,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Order lewat WhatsApp gampang banget, admin fast response dan risolnya sampai masih anget!&quot;</p>
@@ -1199,7 +1198,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
+            <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
                 <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Tuna Mayo Spicy-nya unik dan enak, cocok buat yang bosan sama rasa risol biasa.&quot;</p>
@@ -1217,11 +1216,11 @@ export default function Home() {
       </main>
 
       {/* 📞 FOOTER */}
-      <footer className="relative bg-slate-950 text-white pt-20 pb-10 px-6 overflow-hidden">
+      <footer className="relative bg-slate-950 text-white pt-12 sm:pt-20 pb-8 sm:pb-10 px-4 sm:px-6 overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-orange-500/60 to-transparent"></div>
         <div className="absolute -top-32 left-1/3 w-96 h-96 rounded-full bg-orange-600/10 blur-3xl"></div>
 
-        <div className="relative max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-12 mb-14">
+        <div className="relative max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 sm:gap-12 mb-8 sm:mb-14">
           <div>
             <div className="flex items-center gap-2.5 mb-4">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
@@ -1269,7 +1268,7 @@ export default function Home() {
       {/* 🎈 FLOATING CART BUTTON */}
       <button 
         onClick={() => setIsCartOpen(true)}
-        className="fixed bottom-6 right-6 z-40 bg-gradient-to-tr from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-300 transform hover:scale-110 cursor-pointer border-4 border-white"
+        className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 bg-gradient-to-tr from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white p-3.5 sm:p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-300 transform hover:scale-110 cursor-pointer border-3 sm:border-4 border-white"
         title="Buka Keranjang"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>

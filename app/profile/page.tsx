@@ -36,26 +36,30 @@ export default function ProfilePage() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between font-sans">
       {/* Navbar */}
-      <nav className="flex justify-between items-center px-6 md:px-16 py-4 bg-white border-b border-slate-100 sticky top-0 z-40">
-        <Link href="/" className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-orange-600 flex items-center justify-center text-white font-black shadow-md">
+      <nav className="flex justify-between items-center px-3 sm:px-6 md:px-16 py-3 sm:py-4 bg-white border-b border-slate-100 sticky top-0 z-40">
+        <Link href="/" className="flex items-center gap-2 sm:gap-3">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-orange-600 flex items-center justify-center text-white font-black shadow-md text-xs">
             RP
           </div>
-          <h1 className="text-xl font-black text-orange-600">RisolPro &bull; Store</h1>
+          <h1 className="text-base sm:text-xl font-black text-orange-600">
+            <span className="hidden sm:inline">RisolPro &bull; Store</span>
+            <span className="sm:hidden">Profil</span>
+          </h1>
         </Link>
-        <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2 bg-slate-100 hover:bg-slate-200 rounded-xl">
-          &larr; Kembali ke Beranda
+        <Link href="/" className="text-[10px] sm:text-xs font-bold text-slate-600 px-3 sm:px-4 py-1.5 sm:py-2 bg-slate-100 hover:bg-slate-200 rounded-xl">
+          <span className="hidden sm:inline">&larr; Kembali ke Beranda</span>
+          <span className="sm:hidden">&larr; Beranda</span>
         </Link>
       </nav>
 
       {/* Konten Utama */}
-      <main className="max-w-xl w-full mx-auto px-6 py-12 flex-1">
-        <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm space-y-6">
-          <div className="border-b border-slate-100 pb-5">
+      <main className="max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex-1">
+        <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm space-y-5 sm:space-y-6">
+          <div className="border-b border-slate-100 pb-4 sm:pb-5">
             <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3 py-1 rounded-full">
               Halaman Profil
             </span>
-            <h2 className="text-2xl font-black text-slate-900 mt-2">Edit Data Profil</h2>
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">Edit Data Profil</h2>
             <p className="text-xs text-slate-500 mt-1 font-medium">
               Ubah data diri Anda di bawah ini secara langsung.
             </p>

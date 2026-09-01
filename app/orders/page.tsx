@@ -193,13 +193,13 @@ export default function OrdersPage() {
       )}
 
       {/* 🚀 NAVBAR */}
-      <nav className="flex justify-between items-center px-6 md:px-12 py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20">
+      <nav className="flex justify-between items-center px-3 sm:px-6 md:px-12 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link href="/" className="flex items-center gap-2 sm:gap-3">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20 text-xs">
               RP
             </div>
-            <div>
+            <div className="hidden xs:block">
               <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900 leading-none">
                 RisolPro <span className="text-orange-600 font-extrabold">&bull; Store</span>
               </h1>
@@ -207,11 +207,11 @@ export default function OrdersPage() {
             </div>
           </Link>
         </div>
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 sm:gap-3">
+          <Link href="/" className="text-[10px] sm:text-xs font-bold text-slate-600 px-2.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
             🏠 Beranda
           </Link>
-          <Link href="/checkout" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
+          <Link href="/checkout" className="text-[10px] sm:text-xs font-bold text-slate-600 px-2.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
             🛒 Checkout
           </Link>
           <div className="flex items-center gap-2 bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-xl">
@@ -226,22 +226,22 @@ export default function OrdersPage() {
       </nav>
 
       {/* 📋 KONTEN UTAMA */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-6 py-10 space-y-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
 
         {/* Header */}
-        <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-8 text-white relative overflow-hidden">
+        <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-5 sm:p-8 text-white relative overflow-hidden">
           <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]"></div>
           <div className="relative">
-            <p className="text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Kelola Pesanan Anda</p>
-            <h3 className="text-2xl md:text-3xl font-black mb-2">Riwayat & Status Pesanan</h3>
-            <p className="text-orange-100 text-xs md:text-sm font-medium max-w-lg">
+            <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Kelola Pesanan Anda</p>
+            <h3 className="text-xl sm:text-2xl md:text-3xl font-black mb-2">Riwayat & Status Pesanan</h3>
+            <p className="text-orange-100 text-[11px] sm:text-xs md:text-sm font-medium max-w-lg">
               Pantau status semua pesanan Anda di sini. Pesanan akan diperbarui secara otomatis oleh admin.
             </p>
           </div>
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
             <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-4">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
