@@ -95,6 +95,64 @@ export default function Home() {
     return () => document.removeEventListener('pointerdown', handler);
   }, [showNotifDropdown]);
 
+  // 🔄 Polling status pesanan — deteksi perubahan status & buat notifikasi
+  useEffect(() => {
+    if (!userSession?.phone) return;
+
+    const pollOrderStatus = async () => {
+      const { data } = await supabase
+        .from('orders')
+        .select('id, status')
+        .eq('phone', userSession.phone)
+        .order('created_at', { ascending: false });
+      if (!data || data.length === 0) return;
+
+      const notifKey = `notifications_${userSession.phone}`;
+      const prevKey = `order_statuses_${userSession.phone}`;
+      const prevStatuses: Record<number, string> = JSON.parse(localStorage.getItem(prevKey) || '{}');
+      const currentStatuses: Record<number, string> = {};
+      let hasChanges = false;
+
+      data.forEach((o: any) => {
+        currentStatuses[o.id] = o.status;
+        const prev = prevStatuses[o.id];
+        if (prev && prev !== o.status) {
+          hasChanges = true;
+          const statusText = o.status === 'Diproses' ? 'sedang diproses' : o.status === 'Selesai' ? 'telah selesai' : o.status;
+          const existing: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
+          // Hindari duplikat notifikasi untuk perubahan yang sama
+          const alreadyNotified = existing.some((n: any) => n.orderId === o.id && n.status === o.status);
+          if (!alreadyNotified) {
+            existing.unshift({
+              id: Date.now() + o.id,
+              orderId: o.id,
+              message: `Pesanan #ORD-${o.id} ${statusText}!`,
+              status: o.status,
+              read: false,
+              createdAt: new Date().toISOString(),
+            });
+            localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+          }
+        }
+      });
+
+      // Simpan status terbaru
+      localStorage.setItem(prevKey, JSON.stringify(currentStatuses));
+
+      // Refresh notifikasi di state
+      if (hasChanges) {
+        const updated: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
+        setNotifications(updated);
+      }
+    };
+
+    // Poll segera saat mount
+    pollOrderStatus();
+    // Lalu setiap 20 detik
+    const interval = setInterval(pollOrderStatus, 20000);
+    return () => clearInterval(interval);
+  }, [userSession?.phone]);
+
   const handleLogout = () => {
     // Catatan: keranjang milik user ini SENGAJA TIDAK dihapus, supaya kalau
     // dia login lagi nanti, semua barang yang tadinya sudah dimasukkan tetap ada.

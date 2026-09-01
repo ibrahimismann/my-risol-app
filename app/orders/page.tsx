@@ -101,6 +101,59 @@ export default function OrdersPage() {
     }
   }, [isChecking, userSession]);
 
+  // 🔄 Polling status pesanan — deteksi perubahan status & buat notifikasi
+  useEffect(() => {
+    if (!userSession?.phone) return;
+
+    const pollOrderStatus = async () => {
+      const { data } = await supabase
+        .from('orders')
+        .select('id, status')
+        .eq('phone', userSession.phone)
+        .order('created_at', { ascending: false });
+      if (!data || data.length === 0) return;
+
+      const notifKey = `notifications_${userSession.phone}`;
+      const prevKey = `order_statuses_${userSession.phone}`;
+      const prevStatuses: Record<number, string> = JSON.parse(localStorage.getItem(prevKey) || '{}');
+      const currentStatuses: Record<number, string> = {};
+      let hasChanges = false;
+
+      data.forEach((o: any) => {
+        currentStatuses[o.id] = o.status;
+        const prev = prevStatuses[o.id];
+        if (prev && prev !== o.status) {
+          hasChanges = true;
+          const statusText = o.status === 'Diproses' ? 'sedang diproses' : o.status === 'Selesai' ? 'telah selesai' : o.status;
+          const existing: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
+          const alreadyNotified = existing.some((n: any) => n.orderId === o.id && n.status === o.status);
+          if (!alreadyNotified) {
+            existing.unshift({
+              id: Date.now() + o.id,
+              orderId: o.id,
+              message: `Pesanan #ORD-${o.id} ${statusText}!`,
+              status: o.status,
+              read: false,
+              createdAt: new Date().toISOString(),
+            });
+            localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+          }
+        }
+      });
+
+      localStorage.setItem(prevKey, JSON.stringify(currentStatuses));
+
+      if (hasChanges) {
+        const updated: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
+        setNotifications(updated);
+      }
+    };
+
+    pollOrderStatus();
+    const interval = setInterval(pollOrderStatus, 20000);
+    return () => clearInterval(interval);
+  }, [userSession?.phone]);
+
   // ============= FETCH ORDERS =============
   const fetchOrders = async () => {
     if (!userSession?.phone) return;
