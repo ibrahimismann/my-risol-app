@@ -120,7 +120,8 @@ export default function AuthPage() {
         });
         
         if (insertError) {
-          throw new Error('Gagal mendaftarkan akun. Coba lagi.');
+          console.error('Register error:', insertError);
+          throw new Error('Gagal mendaftarkan akun: ' + (insertError.message || 'Coba lagi.'));
         }
 
         // Kirim email selamat datang (fire & forget — ga block registrasi)
