@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { supabase } from '@/Lib/supabase';
 
 export default function AuthPage() {
   const [isLogin, setIsLogin] = useState(false);
@@ -61,16 +62,18 @@ export default function AuthPage() {
           return;
         }
 
-        // Ambil data riwayat user tersimpan dari localStorage browser
-        const registeredUsers = JSON.parse(localStorage.getItem('app_users_db') || '[]');
-        const foundUser = registeredUsers.find(
-          (u: any) => u.name === loginIdentifier || u.email === loginIdentifier
-        );
-
-        if (!foundUser) {
+        // Login via Supabase
+        const { data: users, error: fetchError } = await supabase
+          .from('app_users')
+          .select('*')
+          .or(`email.eq.${loginIdentifier},name.eq.${loginIdentifier}`)
+          .limit(1);
+        
+        if (fetchError || !users || users.length === 0) {
           throw new Error('Akun tidak ditemukan. Silakan daftar terlebih dahulu.');
         }
-
+        
+        const foundUser = users[0];
         if (foundUser.password && foundUser.password !== password) {
           throw new Error('Password salah! Silakan coba lagi.');
         }
@@ -95,26 +98,30 @@ export default function AuthPage() {
           throw new Error('Semua field wajib diisi!');
         }
 
-        const registeredUsers = JSON.parse(localStorage.getItem('app_users_db') || '[]');
+        // Cek apakah email sudah terdaftar di Supabase
+        const { data: existingUsers } = await supabase
+          .from('app_users')
+          .select('id')
+          .eq('email', email)
+          .limit(1);
         
-        // Cek apakah email sudah terdaftar
-        const existing = registeredUsers.find((u: any) => u.email === email);
-        if (existing) {
+        if (existingUsers && existingUsers.length > 0) {
           throw new Error('Email sudah terdaftar. Silakan langsung masuk.');
         }
 
-        const newUser = {
-          id: 'user-' + Date.now(),
+        // Simpan user baru ke Supabase
+        const { error: insertError } = await supabase.from('app_users').insert({
           email,
           password,
           name,
           phone: phone || '-',
           address: address || '-',
           role: 'buyer',
-        };
-
-        registeredUsers.push(newUser);
-        localStorage.setItem('app_users_db', JSON.stringify(registeredUsers));
+        });
+        
+        if (insertError) {
+          throw new Error('Gagal mendaftarkan akun. Coba lagi.');
+        }
 
         // Kirim email selamat datang (fire & forget — ga block registrasi)
         fetch('/api/send-welcome', {
@@ -229,10 +236,10 @@ export default function AuthPage() {
                   />
                   <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
                     <p className="text-[10px] text-amber-700 font-bold leading-relaxed">
-                      ⚠️ Isi alamat dengan <span className="font-black">LENGKAP</span>: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, <span className="font-black">kota/kabupaten</span>, dan <span className="font-black">provinsi</span>.
+                      Isi alamat dengan <span className="font-black">LENGKAP</span>: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, <span className="font-black">kota/kabupaten</span>, dan <span className="font-black">provinsi</span>.
                     </p>
                     <p className="text-[10px] text-amber-600/80 font-medium mt-1 leading-relaxed">
-                      Alamat lengkap dibutuhkan untuk menghitung estimasi ongkir secara akurat berdasarkan jarak dari toko kami di Jakarta.
+                      Jika memilih <span className="font-bold">Diantar ke Lokasi</span>, kurir akan mengantarkan pesanan ke alamat ini. Pastikan alamat benar agar pengiriman lancar. Ongkir dibayar langsung ke kurir saat barang sampai.
                     </p>
                   </div>
                 </div>

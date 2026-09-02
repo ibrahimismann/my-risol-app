@@ -288,6 +288,9 @@ export default function OrdersPage() {
       {/* 🚀 NAVBAR */}
       <nav className="flex justify-between items-center px-3 sm:px-6 md:px-12 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
         <div className="flex items-center gap-2 sm:gap-3">
+          <Link href="/" className="sm:hidden w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition">
+            <svg className="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
+          </Link>
           <Link href="/" className="flex items-center gap-2 sm:gap-3">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20 text-xs">
               RP
@@ -302,13 +305,13 @@ export default function OrdersPage() {
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3">
           <Link href="/" className="text-[10px] sm:text-xs font-bold text-slate-600 px-2.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
-            🏠 Beranda
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg> Beranda
           </Link>
           <Link href="/checkout" className="text-[10px] sm:text-xs font-bold text-slate-600 px-2.5 sm:px-4 py-2 sm:py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition duration-200 hidden sm:inline-flex items-center gap-1.5">
-            🛒 Checkout
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z" /></svg> Checkout
           </Link>
 
-          {/* 🔔 Notifikasi */}
+          {/* Notifikasi */}
           <div className="relative">
             <button
               onClick={() => {
@@ -337,7 +340,7 @@ export default function OrdersPage() {
                   </div>
                   <div className="max-h-72 overflow-y-auto">
                     {notifications.length === 0 ? (
-                      <p className="text-center text-xs text-slate-400 font-medium py-8">Belum ada notifikasi 🎉</p>
+                      <p className="text-center text-xs text-slate-400 font-medium py-8">Belum ada notifikasi</p>
                     ) : (
                       notifications.map((n) => {
                         const notifColor = n.status === 'Diproses' ? 'bg-blue-50 border-blue-100' : n.status === 'Selesai' ? 'bg-emerald-50 border-emerald-100' : 'bg-amber-50 border-amber-100';

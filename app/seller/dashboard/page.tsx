@@ -234,12 +234,10 @@ export default function SellerDashboardPage() {
     setDeletingCustomerPhone(deleteCustomerTarget.phone);
     // Hapus semua pesanan milik pelanggan ini dari Supabase
     const { error } = await supabase.from('orders').delete().eq('phone', deleteCustomerTarget.phone);
-    // Hapus dari localStorage (registeredUsers) juga
+    // Hapus dari Supabase juga
     try {
-      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
-      const filtered = Array.isArray(users) ? users.filter((u: any) => u.phone !== deleteCustomerTarget.phone) : [];
-      localStorage.setItem('app_users_db', JSON.stringify(filtered));
-      setRegisteredUsers(filtered);
+      await supabase.from('app_users').delete().eq('phone', deleteCustomerTarget.phone);
+      setRegisteredUsers((prev) => prev.filter((u: any) => u.phone !== deleteCustomerTarget.phone));
     } catch {}
     if (error) {
       showToast('Gagal menghapus data pelanggan');
@@ -265,12 +263,10 @@ export default function SellerDashboardPage() {
     if (selectedCustomerPhones.length === 0) return;
     setBulkDeletingCustomers(true);
     const { error } = await supabase.from('orders').delete().in('phone', selectedCustomerPhones);
-    // Hapus dari localStorage juga
+    // Hapus dari Supabase juga
     try {
-      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
-      const filtered = Array.isArray(users) ? users.filter((u: any) => !selectedCustomerPhones.includes(u.phone)) : [];
-      localStorage.setItem('app_users_db', JSON.stringify(filtered));
-      setRegisteredUsers(filtered);
+      await supabase.from('app_users').delete().in('phone', selectedCustomerPhones);
+      setRegisteredUsers((prev) => prev.filter((u: any) => !selectedCustomerPhones.includes(u.phone)));
     } catch {}
     if (error) {
       showToast('Gagal menghapus pelanggan terpilih');
@@ -494,10 +490,17 @@ export default function SellerDashboardPage() {
   // siapa saja user asli di sistem, bukan cuma yang kebetulan pernah checkout.
   const [registeredUsers, setRegisteredUsers] = useState<any[]>([]);
 
-  const fetchRegisteredUsers = () => {
+  const fetchRegisteredUsers = async () => {
     try {
-      const users = JSON.parse(localStorage.getItem('app_users_db') || '[]');
-      setRegisteredUsers(Array.isArray(users) ? users : []);
+      const { data, error } = await supabase
+        .from('app_users')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (error) {
+        setRegisteredUsers([]);
+      } else {
+        setRegisteredUsers(Array.isArray(data) ? data : []);
+      }
     } catch (e) {
       setRegisteredUsers([]);
     }
