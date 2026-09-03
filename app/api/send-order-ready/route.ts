@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
                       <table width="100%" cellpadding="0" cellspacing="0" style="margin:0;">
                         <tr>
                           <td align="center">
-                            <a href="${siteUrl}/orders" style="display:inline-block;background:linear-gradient(135deg,#16a34a,#22c55e);color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;padding:14px 36px;border-radius:16px;letter-spacing:0.5px;">
+                            <a href="${siteUrl}/orders?orderId=${orderId}" style="display:inline-block;background:linear-gradient(135deg,#16a34a,#22c55e);color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;padding:14px 36px;border-radius:16px;letter-spacing:0.5px;">
                               Lihat Status Pesanan &rarr;
                             </a>
                           </td>

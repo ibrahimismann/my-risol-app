@@ -1,7 +1,7 @@
 // app/orders/page.tsx
 'use client';
 import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 
@@ -20,12 +20,20 @@ type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
 
 export default function OrdersPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const publicOrderId = searchParams.get('orderId');
+  const isPublicView = !!publicOrderId;
 
   // ============= AUTH GUARD =============
   const [isChecking, setIsChecking] = useState(true);
   const [userSession, setUserSession] = useState<any>(null);
 
   useEffect(() => {
+    // Public access: skip auth when orderId is in URL
+    if (publicOrderId) {
+      setIsChecking(false);
+      return;
+    }
     const session = localStorage.getItem('user_session');
     if (!session) {
       router.replace('/auth');
@@ -42,7 +50,7 @@ export default function OrdersPage() {
     } catch (e) {
       router.replace('/auth');
     }
-  }, [router]);
+  }, [router, publicOrderId]);
 
   const handleLogout = () => {
     localStorage.removeItem('user_session');
@@ -171,12 +179,34 @@ export default function OrdersPage() {
     setLoadingOrders(false);
   };
 
-  useEffect(() => {
-    if (!isChecking && userSession) {
-      fetchOrders();
-      fetchNotifications();
+  // Public order fetch (from email link)
+  const fetchPublicOrder = async () => {
+    if (!publicOrderId) return;
+    setLoadingOrders(true);
+    const { data, error } = await supabase
+      .from('orders')
+      .select('*')
+      .eq('id', publicOrderId)
+      .single();
+    if (error || !data) {
+      showToast('Pesanan tidak ditemukan ❌');
+    } else {
+      setOrders([data]);
+      setViewingOrder(data);
     }
-  }, [isChecking, userSession]);
+    setLoadingOrders(false);
+  };
+
+  useEffect(() => {
+    if (!isChecking) {
+      if (isPublicView && publicOrderId) {
+        fetchPublicOrder();
+      } else if (userSession) {
+        fetchOrders();
+        fetchNotifications();
+      }
+    }
+  }, [isChecking, userSession, isPublicView, publicOrderId]);
 
   // ============= DELETE ORDER =============
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
@@ -285,7 +315,8 @@ export default function OrdersPage() {
         </div>
       )}
 
-      {/* 🚀 NAVBAR */}
+      {/* 🚀 NAVBAR (hidden in public view) */}
+      {!isPublicView && (
       <nav className="flex justify-between items-center px-3 sm:px-6 md:px-12 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
         <div className="flex items-center gap-2 sm:gap-3">
           <Link href="/" className="sm:hidden w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition">
@@ -372,6 +403,24 @@ export default function OrdersPage() {
           </div>
         </div>
       </nav>
+      )}
+
+      {/* Public view: simple back link */}
+      {isPublicView && (
+        <nav className="flex items-center px-3 sm:px-6 md:px-12 py-2.5 sm:py-3.5 bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-200/60 shadow-xs">
+          <Link href="/" className="flex items-center gap-2 sm:gap-3">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-orange-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md shadow-orange-500/20 text-xs">
+              RP
+            </div>
+            <div>
+              <h1 className="text-sm md:text-base font-black tracking-tight text-slate-900 leading-none">
+                RisolPro <span className="text-orange-600 font-extrabold">&bull; Store</span>
+              </h1>
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Status Pesanan</span>
+            </div>
+          </Link>
+        </nav>
+      )}
 
       {/* 📋 KONTEN UTAMA */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6 sm:space-y-8">
@@ -380,15 +429,28 @@ export default function OrdersPage() {
         <div className="bg-gradient-to-br from-orange-600 via-orange-500 to-amber-500 rounded-3xl p-5 sm:p-8 text-white relative overflow-hidden">
           <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]"></div>
           <div className="relative">
-            <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Kelola Pesanan Anda</p>
-            <h3 className="text-xl sm:text-2xl md:text-3xl font-black mb-2">Riwayat & Status Pesanan</h3>
-            <p className="text-orange-100 text-[11px] sm:text-xs md:text-sm font-medium max-w-lg">
-              Pantau status semua pesanan Anda di sini. Pesanan akan diperbarui secara otomatis oleh admin.
-            </p>
+            {isPublicView ? (
+              <>
+                <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Status Pesanan</p>
+                <h3 className="text-xl sm:text-2xl md:text-3xl font-black mb-2">Detail Pesanan Anda</h3>
+                <p className="text-orange-100 text-[11px] sm:text-xs md:text-sm font-medium max-w-lg">
+                  Berikut status terkini pesanan Anda. Diperbarui secara otomatis.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-[10px] sm:text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Kelola Pesanan Anda</p>
+                <h3 className="text-xl sm:text-2xl md:text-3xl font-black mb-2">Riwayat & Status Pesanan</h3>
+                <p className="text-orange-100 text-[11px] sm:text-xs md:text-sm font-medium max-w-lg">
+                  Pantau status semua pesanan Anda di sini. Pesanan akan diperbarui secara otomatis oleh admin.
+                </p>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Stats Cards */}
+        {/* Stats Cards (hidden in public view) */}
+        {!isPublicView && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
             <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-4">
@@ -427,8 +489,10 @@ export default function OrdersPage() {
             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Selesai</p>
           </div>
         </div>
+        )}
 
-        {/* Status Ringkasan */}
+        {/* Status Ringkasan (hidden in public view) */}
+        {!isPublicView && (
         <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-100 shadow-sm">
           <h4 className="font-black text-slate-900 text-sm mb-6">Ringkasan Status Pesanan</h4>
           <div className="space-y-4">
@@ -446,8 +510,10 @@ export default function OrdersPage() {
             </div>
           </div>
         </div>
+        )}
 
-        {/* Filter & Search Bar */}
+        {/* Filter & Search Bar (hidden in public view) */}
+        {!isPublicView && (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="relative flex-1 max-w-sm">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
@@ -459,20 +525,25 @@ export default function OrdersPage() {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" /></svg>
           </button>
         </div>
+        )}
 
-        {/* Status Filter */}
+        {/* Status Filter (hidden in public view) */}
+        {!isPublicView && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
             <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
           ))}
         </div>
+        )}
 
-        {/* Date Filter */}
+        {/* Date Filter (hidden in public view) */}
+        {!isPublicView && (
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-fit">
           {([{ id: 'all', label: 'Semua Waktu' }, { id: 'today', label: 'Hari Ini' }, { id: 'week', label: '7 Hari' }, { id: 'month', label: 'Bulan Ini' }] as { id: 'all' | 'today' | 'week' | 'month'; label: string }[]).map((f) => (
             <button key={f.id} onClick={() => setDateFilter(f.id)} className={`px-3 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap transition cursor-pointer ${dateFilter === f.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{f.label}</button>
           ))}
         </div>
+        )}
 
         {/* Mobile Cards — tampil di bawah sm */}
         <div className="sm:hidden space-y-3">
@@ -508,6 +579,7 @@ export default function OrdersPage() {
                       </span>
                       <span className="text-[10px] font-medium text-slate-400">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                     </div>
+                    {!isPublicView && (
                     <div className="flex items-center gap-2 pt-1">
                       <button onClick={() => setViewingOrder(o)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black hover:bg-slate-200 transition cursor-pointer">
                         Detail
@@ -516,6 +588,7 @@ export default function OrdersPage() {
                         Hapus
                       </button>
                     </div>
+                    )}
                   </div>
                 </div>
               );
@@ -537,7 +610,7 @@ export default function OrdersPage() {
                     <th className="px-6 py-3.5">Total</th>
                     <th className="px-6 py-3.5">Tanggal</th>
                     <th className="px-6 py-3.5">Status</th>
-                    <th className="px-6 py-3.5"></th>
+                    {!isPublicView && <th className="px-6 py-3.5"></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -554,6 +627,7 @@ export default function OrdersPage() {
                       <td className="px-6 py-4">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${statusBadgeClass(o.status)}`}>{o.status}</span>
                       </td>
+                      {!isPublicView && (
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
                           <button onClick={() => setViewingOrder(o)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
@@ -568,11 +642,12 @@ export default function OrdersPage() {
                           </button>
                         </div>
                       </td>
+                      )}
                     </tr>
                   ))}
                   {filteredOrders.length === 0 && (
-                    <tr><td colSpan={6} className="px-6 py-16 text-center text-slate-400 font-medium">
-                      {orders.length === 0 ? 'Anda belum memiliki pesanan. Mulai berbelanja sekarang!' : 'Tidak ada pesanan yang cocok dengan filter.'}
+                    <tr><td colSpan={isPublicView ? 5 : 6} className="px-6 py-16 text-center text-slate-400 font-medium">
+                      {orders.length === 0 ? 'Pesanan tidak ditemukan.' : 'Tidak ada pesanan yang cocok dengan filter.'}
                     </td></tr>
                   )}
                 </tbody>
@@ -581,8 +656,8 @@ export default function OrdersPage() {
           )}
         </div>
 
-        {/* CTA Belanja Lagi */}
-        {orders.length === 0 && !loadingOrders && (
+        {/* CTA Belanja Lagi (hidden in public view) */}
+        {!isPublicView && orders.length === 0 && !loadingOrders && (
           <div className="text-center">
             <Link href="/" className="inline-flex items-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-8 py-4 rounded-2xl text-xs font-black uppercase tracking-wider transition shadow-lg shadow-orange-500/25">
             Mulai Belanja Sekarang
@@ -691,7 +766,8 @@ export default function OrdersPage() {
                 Hubungi Admin via WhatsApp
               </a>
 
-              {/* Hapus Pesanan */}
+              {/* Hapus Pesanan (hidden in public view) */}
+              {!isPublicView && (
               <button
                 onClick={() => setDeleteTarget(viewingOrder)}
                 disabled={deletingOrderId === viewingOrder.id}
@@ -702,13 +778,14 @@ export default function OrdersPage() {
                 </svg>
                 {deletingOrderId === viewingOrder.id ? 'Menghapus...' : 'Hapus Pesanan Ini'}
               </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* ============= MODAL: KONFIRMASI HAPUS ============= */}
-      {deleteTarget && (
+      {/* ============= MODAL: KONFIRMASI HAPUS (hidden in public view) ============= */}
+      {!isPublicView && deleteTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl p-6 text-center space-y-5">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center">
