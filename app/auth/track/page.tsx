@@ -70,7 +70,7 @@ export default function SellerDashboardPage() {
     router.push('/');
   };
 
-  // ============= UI STATE =============
+  
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -209,7 +209,7 @@ export default function SellerDashboardPage() {
     });
   }, [orders, orderSearch, statusFilter]);
 
-  // ============= LOAD DATA AFTER AUTH PASSES =============
+
   useEffect(() => {
     if (!isChecking) {
       fetchProducts();
@@ -217,7 +217,7 @@ export default function SellerDashboardPage() {
     }
   }, [isChecking]);
 
-  // ============= STATS (Overview) =============
+  
   const stats = useMemo(() => {
     const totalOrders = orders.length;
     const totalRevenue = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);

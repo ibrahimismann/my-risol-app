@@ -1,4 +1,5 @@
 // app/orders/page.tsx
+export const dynamic = 'force-dynamic';
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
