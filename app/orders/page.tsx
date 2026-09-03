@@ -1,8 +1,6 @@
 'use client';
 
-export const dynamic = 'force-dynamic';
-
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -20,7 +18,7 @@ interface Order {
 
 type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
 
-export default function OrdersPage() {
+function OrdersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const publicOrderId = searchParams.get('orderId');
@@ -820,5 +818,20 @@ export default function OrdersPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function OrdersPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="flex items-center gap-3 text-slate-400 text-xs font-bold">
+          <span className="w-4 h-4 border-2 border-slate-300 border-t-orange-500 rounded-full animate-spin"></span>
+          Memuat...
+        </div>
+      </div>
+    }>
+      <OrdersContent />
+    </Suspense>
   );
 }
