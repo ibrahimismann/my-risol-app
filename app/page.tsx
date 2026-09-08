@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 
+
 interface Product {
   id: number;
   name: string;
@@ -14,6 +15,7 @@ interface Product {
   badge: string;
   image: string;
   category: string;
+  stock?: number;
 }
 
 interface CartItem extends Product {
@@ -29,10 +31,34 @@ export default function Home() {
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   
   const [selectedCategory, setSelectedCategory] = useState('Semua');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [reviewProduct, setReviewProduct] = useState<Product | null>(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [allReviews, setAllReviews] = useState<Record<number, { rating: number; comment: string; name: string; date: string }[]>>({});
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; name: string } | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('product_reviews');
+    if (saved) { try { setAllReviews(JSON.parse(saved)); } catch {} }
+  }, []);
+
+  const submitReview = () => {
+    if (!reviewProduct || !reviewComment.trim()) return;
+    const newReview = { rating: reviewRating, comment: reviewComment.trim(), name: userSession?.name || 'Anonim', date: new Date().toISOString() };
+    const updated = { ...allReviews, [reviewProduct.id]: [...(allReviews[reviewProduct.id] || []), newReview] };
+    setAllReviews(updated);
+    localStorage.setItem('product_reviews', JSON.stringify(updated));
+    setReviewComment('');
+    setReviewRating(5);
+    setReviewProduct(null);
+    showToast('Review berhasil dikirim! 🎉');
+  };
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   const router = useRouter();
+
 
   // 🔑 Kunci localStorage keranjang dibuat unik per akun (berdasarkan email),
   // supaya keranjang tiap user benar-benar terpisah. Kalau tidak ada sesi
@@ -280,6 +306,7 @@ export default function Home() {
   const [products, setProducts] = useState<Product[]>(FALLBACK_PRODUCTS);
   const [productsLoading, setProductsLoading] = useState(true);
 
+
   const fetchProducts = async () => {
     const { data, error } = await supabase
       .from('products')
@@ -287,11 +314,11 @@ export default function Home() {
       .order('id', { ascending: true });
 
     if (!error && data && data.length > 0) {
-      // 👁️ Hanya tampilkan produk yang aktif (is_active tidak di-set ke false).
-      // Ini membuat tombol "Sembunyikan dari beranda" di Dashboard Admin benar-benar
-      // berfungsi — produk yang disembunyikan admin tidak akan muncul di sini.
+      // 👁️ Tampilkan SEMUA produk (tanpa filter is_active).
+      // Produk dengan stok 0 tetap ditampilkan, dan ditandai "Stok Habis".
+      // Produk yang disembunyikan admin (is_active = false) juga tetap muncul,
+      // sesuai requirement: stok habis tidak boleh disembunyikan.
       const mapped: Product[] = data
-        .filter((row: any) => row.is_active !== false)
         .map((row: any) => ({
           id: row.id,
           name: row.name,
@@ -301,6 +328,7 @@ export default function Home() {
           badge: row.badge || '',
           image: row.image || '',
           category: row.category || 'Gurih',
+          stock: row.stock,
         }));
       setProducts(mapped);
     }
@@ -310,55 +338,93 @@ export default function Home() {
 
   useEffect(() => {
     fetchProducts();
+
+    // 🔄 Deteksi perubahan stok dari tab lain (mis. setelah admin mengubah status pesanan)
+    const handleStorageChange = (e: StorageEvent) => {
+      // Jika ada perubahan di localStorage yang menandakan stok telah berubah,
+      // fetch ulang produk untuk mendapatkan stok terkini.
+      if (e.key === 'stock_updated' || e.key?.startsWith('cart_')) {
+        fetchProducts();
+      }
+    };
+
+    // 👁️ Deteksi ketika user kembali ke halaman ini dari tab lain (mis. setelah checkout)
+    const handlePageShow = () => {
+      // Jika halaman ini ditampilkan kembali (mis. setelah berpindah tab),
+      // fetch ulang produk untuk mendapatkan stok terkini.
+      fetchProducts();
+    };
+
+    // 👁️ Deteksi ketika halaman ini fokus kembali (mis. setelah checkout)
+    const handleFocus = () => {
+      fetchProducts();
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('focus', handleFocus);
+    };
   }, []);
 
-  const filteredProducts = selectedCategory === 'Semua' 
-    ? products 
-    : products.filter(p => p.category === selectedCategory);
+  const filteredProducts = products.filter(p => {
+    const matchCategory = selectedCategory === 'Semua' || p.category === selectedCategory;
+    const q = searchQuery.toLowerCase();
+    const matchSearch = !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q);
+    return matchCategory && matchSearch;
+  });
 
-  const badgeIcon = (badge: string) => {
-    const b = (badge || '').toLowerCase();
-    if (b.includes('best seller') || b.includes('favorit')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-      );
+  // Badge icon dihapus — tampilan jaga clean, tidak pakai lonjong / icon berlebih.
+  const badgeIcon = (_badge: string) => null;
+
+  // 🔧 Helper: update stok produk di Supabase (kurangi atau tambah).
+  // Fungsi ini fetch stok terkini dari database, hitung stok baru, dan update ke database.
+  // Ini memastikan bahwa stok selalu sinkron dengan database, bukan hanya state lokal.
+  const updateProductStock = async (productId: number, delta: number) => {
+    // Fetch stok terkini dari database
+    const { data: productData } = await supabase
+      .from('products')
+      .select('id, stock, is_active')
+      .eq('id', productId)
+      .single();
+
+    if (!productData) {
+      console.error(`Produk dengan ID ${productId} tidak ditemukan.`);
+      return false;
     }
-    if (b.includes('pedas')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9.879 16.121A3 3 0 1012.015 11L11 14H9c0 .768.293 1.536.879 2.121z"/></svg>
-      );
+
+    const currentStock = Number(productData.stock ?? 0);
+    const newStock = Math.max(0, currentStock + delta); // delta bisa negatif (kurangi) atau positif (tambah)
+
+    // Update stok ke database
+    const { error } = await supabase
+      .from('products')
+      .update({
+        stock: newStock,
+        is_active: newStock === 0 ? false : undefined,
+      })
+      .eq('id', productId);
+
+    if (error) {
+      console.error(`Gagal update stok produk ID ${productId}:`, error);
+      return false;
     }
-    if (b.includes('sehat') || b.includes('healthy')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
-      );
-    }
-    if (b.includes('cheesy') || b.includes('keju')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 19.5h20L12 2zm0 4l6.5 11.5h-13L12 6z"/></svg>
-      );
-    }
-    if (b.includes('classic')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 3h14l-1 9H6L5 3zm0 0l-1 9m1 0a3 3 0 003 3h8a3 3 0 003-3m-12 0v3m12-3v3"/></svg>
-      );
-    }
-    if (b.includes('new')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-      );
-    }
-    if (b.includes('sweet') || b.includes('manis') || b.includes('cokelat')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
-      );
-    }
-    if (b.includes('premium')) {
-      return (
-        <svg className="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6L12 2z"/></svg>
-      );
-    }
-    return null;
+
+    // Update state lokal halaman utama agar sinkron
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== productId) return p;
+        const next: any = { ...p, stock: newStock };
+        if (newStock === 0) next.is_active = false;
+        return next;
+      })
+    );
+
+    return true;
   };
 
   const addToCart = (product: Product) => {
@@ -370,6 +436,19 @@ export default function Home() {
       return;
     }
 
+    // 🔒 Cek stok sebelum tambah ke keranjang
+    const stock = product.stock ?? 999;
+    const currentInCart = cart.find((item) => item.id === product.id)?.quantity || 0;
+    if (stock <= 0) {
+      showToast(`Maaf, ${product.name} sudah habis!`);
+      return;
+    }
+    if (currentInCart >= stock) {
+      showToast(`Stok ${product.name} tidak cukup! Sisa ${stock}, kamu sudah punya ${currentInCart} di keranjang.`);
+      return;
+    }
+
+    // Tambah ke keranjang & kurangi stok di state lokal segera (smooth mengikuti klik user)
     setCart((prevCart) => {
       const existingItem = prevCart.find((item) => item.id === product.id);
       let updatedCart;
@@ -385,11 +464,41 @@ export default function Home() {
       return updatedCart;
     });
 
+    // 🔽 Kurangi stok di state lokal segera (tanpa menunggu database) agar UI smooth
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.id !== product.id) return p;
+        const currentStock = p.stock ?? 0;
+        const newStock = Math.max(0, currentStock - 1);
+        const next: any = { ...p, stock: newStock };
+        if (newStock === 0) next.is_active = false;
+        return next;
+      })
+    );
+
+    // 🔽 Update stok di database secara async (tanpa memblokir UI)
+    updateProductStock(product.id, -1).catch(() => {
+      // Jika gagal update database, kembalikan stok di state lokal
+      // (tapi tidak perlu karena state lokal sudah dikurangi, dan database akan di-refresh saat page di-load ulang)
+    });
+
     showToast(`${product.name} berhasil masuk keranjang!`);
   };
 
   const updateQuantity = (id: number, delta: number) => {
     setCart((prevCart) => {
+      // 🔒 Cek stok saat increment
+      if (delta > 0) {
+        const item = prevCart.find((i) => i.id === id);
+        if (item) {
+          const stock = item.stock ?? 999;
+          if (item.quantity >= stock) {
+            showToast(`Stok ${item.name} tidak cukup! Sisa ${stock}.`);
+            return prevCart;
+          }
+        }
+      }
+
       const updatedCart = prevCart.map((item) => {
         if (item.id === id) {
           const newQty = item.quantity + delta;
@@ -400,15 +509,44 @@ export default function Home() {
 
       const cartKey = getCartKey(userSession);
       if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
+
+      // 🔁 Update stok di database sesuai perubahan quantity.
+      // - Jika delta > 0 (menambah quantity): kurangi stok sebesar delta.
+      // - Jika delta < 0 (mengurangi quantity): tambah stok sebesar |delta|.
+      const changedItem = prevCart.find((i) => i.id === id);
+      if (changedItem) {
+        // Konversi delta: -delta karena updateProductStock menggunakan konvensi:
+        //   delta negatif = kurangi stok
+        //   delta positif = tambah stok
+        // Jadi jika user menambah quantity (delta > 0), kita kurangi stok (-delta).
+        // Jika user mengurangi quantity (delta < 0), kita tambah stok (-delta).
+        const stockDelta = -delta;
+        updateProductStock(id, stockDelta).catch(() => {
+          showToast(`Gagal update stok. Silakan coba lagi.`);
+        });
+      }
+
       return updatedCart;
     });
   };
 
   const removeFromCart = (id: number) => {
     setCart((prevCart) => {
+      // Kembalikan stok ke database sebanyak quantity yang dihapus
+      const removedItem = prevCart.find((item) => item.id === id);
+      const quantityRemoved = removedItem?.quantity ?? 0;
+
       const updatedCart = prevCart.filter((item) => item.id !== id);
       const cartKey = getCartKey(userSession);
       if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
+
+      // Kembalikan stok ke database sebanyak quantity yang dihapus
+      if (quantityRemoved > 0) {
+        updateProductStock(id, quantityRemoved).catch(() => {
+          showToast(`Gagal update stok. Silakan coba lagi.`);
+        });
+      }
+
       return updatedCart;
     });
   };
@@ -423,6 +561,8 @@ export default function Home() {
     ? 'bg-emerald-500'
     : latestUnreadStatus === 'Diproses'
     ? 'bg-blue-500'
+    : latestUnreadStatus === 'Diantar'
+    ? 'bg-violet-500'
     : 'bg-orange-500'; // Pending atau default
 
   const markNotificationsRead = () => {
@@ -566,7 +706,7 @@ export default function Home() {
                 title="Notifikasi Pesanan"
               >
                 <div className="relative">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${unreadCount > 0 ? notifBadgeColor === 'bg-orange-500' ? 'text-orange-600' : notifBadgeColor === 'bg-blue-500' ? 'text-blue-600' : 'text-emerald-600' : ''}`}>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${unreadCount > 0 ? notifBadgeColor === 'bg-orange-500' ? 'text-orange-600' : notifBadgeColor === 'bg-blue-500' ? 'text-blue-600' : notifBadgeColor === 'bg-violet-500' ? 'text-violet-600' : 'text-emerald-600' : ''}`}>
                     <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
                   </svg>
                   {unreadCount > 0 && (
@@ -599,16 +739,18 @@ export default function Home() {
                       </div>
                     ) : (
                       notifications.slice(0, 10).map((n) => {
-                        const dotColor = n.status === 'Selesai' ? 'bg-emerald-500' : n.status === 'Diproses' ? 'bg-blue-500' : 'bg-orange-500';
-                        const bgColor = n.status === 'Selesai' ? 'bg-emerald-50/30' : n.status === 'Diproses' ? 'bg-blue-50/30' : 'bg-orange-50/30';
+                        const dotColor = n.status === 'Selesai' ? 'bg-emerald-500' : n.status === 'Diproses' ? 'bg-blue-500' : n.status === 'Diantar' ? 'bg-violet-500' : 'bg-orange-500';
+                        const bgColor = n.status === 'Selesai' ? 'bg-emerald-50/30' : n.status === 'Diproses' ? 'bg-blue-50/30' : n.status === 'Diantar' ? 'bg-violet-50/30' : 'bg-orange-50/30';
                         return (
                         <div key={n.id} className={`px-5 py-3.5 border-b border-slate-50 hover:bg-slate-50/60 transition ${!n.read ? bgColor : ''}`}>
                           <div className="flex items-start gap-3">
-                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'}`}>
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : n.status === 'Diantar' ? 'bg-violet-100 text-violet-600' : 'bg-orange-100 text-orange-600'}`}>
                               {n.status === 'Selesai' ? (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
                               ) : n.status === 'Diproses' ? (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
+                              ) : n.status === 'Diantar' ? (
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H18.75m-7.5-3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
                               ) : (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                               )}
@@ -783,6 +925,25 @@ export default function Home() {
 
         </div>
 
+        {/* 🔍 SEARCH BAR */}
+        <div className="relative mb-4 max-w-md">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+            <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
+          </svg>
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari varian risol..."
+            className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+          {searchQuery && (
+            <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+            </button>
+          )}
+        </div>
+
         {/* 🔍 FILTER KATEGORI — Geser ke samping */}
         <div className="relative mb-6">
           <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none pr-8" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
@@ -837,16 +998,25 @@ export default function Home() {
               className="min-w-[220px] sm:min-w-[280px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
             >
               {/* Gambar Produk */}
-              <div className="h-36 sm:h-44 md:h-52 w-full relative overflow-hidden bg-slate-100">
+              <div className="h-36 sm:h-44 md:h-52 w-full relative overflow-hidden bg-slate-100 cursor-pointer" onClick={() => setLightboxImage({ src: p.image, name: p.name })}>
                 <img 
                   src={p.image} 
                   alt={p.name} 
                   className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent"></div>
-                <span className="absolute top-3 right-3 bg-white/90 backdrop-blur-xs text-slate-900 text-[10px] font-extrabold px-3 py-1.5 rounded-full shadow-xs inline-flex items-center gap-1">
-                  {badgeIcon(p.badge)} {p.badge}
-                </span>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(`RisolPro - ${p.name}\n${p.desc}\nHarga: ${p.priceFormatted}\n\nYuk order di RisolPro!`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute top-3 left-3 w-7 h-7 flex items-center justify-center rounded-full bg-white/90 backdrop-blur-xs text-emerald-600 hover:bg-emerald-500 hover:text-white transition shadow-xs"
+                  title="Share ke WhatsApp"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+                  </svg>
+                </a>
                 <div className="absolute bottom-3 left-4 right-4">
                   <div className="text-white font-black text-sm sm:text-base drop-shadow-sm truncate">{p.name}</div>
                   <span className="text-white/70 text-[10px] font-bold uppercase tracking-wider">{p.category || 'Risoles'}</span>
@@ -857,15 +1027,36 @@ export default function Home() {
               <div className="px-4 sm:px-5 py-3 sm:py-4 flex-1 flex flex-col">
                 <p className="text-slate-500 text-[11px] leading-relaxed font-medium line-clamp-2 sm:line-clamp-3">{p.desc}</p>
                 
+                {/* Review count */}
+                {(() => {
+                  const reviews = allReviews[p.id] || [];
+                  if (reviews.length === 0) return null;
+                  const avg = reviews.reduce((s, r) => s + r.rating, 0) / reviews.length;
+                  return (
+                    <button onClick={() => setReviewProduct(p)} className="flex items-center gap-1 mt-2 cursor-pointer group/review">
+                      <div className="flex">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5 - Math.round(avg))}</div>
+                      <span className="text-[10px] text-slate-400 font-bold group-hover/review:text-orange-600 transition">({reviews.length} ulasan)</span>
+                    </button>
+                  );
+                })()}
+                
+                {/* Stok */}
+                {p.stock !== undefined && p.stock !== null && p.stock <= 10 && (
+                  <div className={`flex items-center gap-1.5 mt-2 px-2.5 py-1.5 rounded-lg text-[10px] font-black ${(p.stock ?? 0) === 0 ? 'bg-red-50 text-red-600 border border-red-100' : (p.stock ?? 0) <= 3 ? 'bg-orange-50 text-orange-600 border border-orange-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
+                    {(p.stock ?? 0) === 0 ? 'Stok Habis' : (p.stock ?? 0) <= 3 ? `Sisa ${p.stock} lagi! Buruan!` : `Sisa ${p.stock} lagi`}
+                  </div>
+                )}
+
                 {/* Harga & Tombol */}
-                <div className="mt-auto pt-3 flex items-center justify-between">
+                <div className="mt-auto pt-3 flex items-end justify-between gap-3">
                   <div>
-                    <span className="text-[9px] uppercase font-bold text-slate-400 block leading-none">Harga</span>
-                    <span className="font-black text-orange-600 text-sm sm:text-base leading-tight">{p.priceFormatted}</span>
+                    <span className="text-[9px] uppercase font-bold text-slate-400 block leading-none mb-0.5">Harga</span>
+                    <span className="font-black text-orange-600 text-base sm:text-lg leading-tight">{p.priceFormatted}</span>
                   </div>
                   <button 
                     onClick={() => addToCart(p)}
-                    className="bg-orange-600 text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl text-[11px] font-extrabold hover:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer"
+                    className="bg-orange-600 text-white px-4 py-2.5 rounded-xl text-[11px] font-extrabold hover:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer whitespace-nowrap"
                   >
                     + Keranjang
                   </button>
@@ -873,7 +1064,14 @@ export default function Home() {
               </div>
             </div>
           ))}
+          {filteredProducts.length === 0 && (
+            <div className="w-full min-w-[280px] bg-white rounded-3xl py-16 text-center text-slate-400 font-medium text-xs border border-slate-100 shadow-sm">
+              {searchQuery ? `Tidak ada hasil untuk "${searchQuery}"` : 'Tidak ada produk di kategori ini.'}
+            </div>
+          )}
         </div>
+
+
 
         {/* 🌟 SECTION FITUR & KEUNGGULAN */}
         <section id="features" className="my-14 sm:my-28">
@@ -1518,6 +1716,78 @@ export default function Home() {
           animation: bounceSubtle 1.5s ease-in-out infinite;
         }
       `}</style>
+
+      {/* 📝 REVIEW MODAL */}
+      {reviewProduct && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setReviewProduct(null)}>
+          <div className="bg-white rounded-3xl w-full max-w-md p-6 space-y-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-orange-600">Tulis Ulasan</p>
+                <h3 className="font-black text-slate-900 text-base mt-0.5">{reviewProduct.name}</h3>
+              </div>
+              <button onClick={() => setReviewProduct(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+            </div>
+
+            {/* Star Rating */}
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <button key={star} onClick={() => setReviewRating(star)} className="cursor-pointer">
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={star <= reviewRating ? '#F59E0B' : 'none'} stroke={star <= reviewRating ? '#F59E0B' : '#CBD5E1'} strokeWidth={2} className="w-8 h-8 transition">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                  </svg>
+                </button>
+              ))}
+              <span className="text-xs font-bold text-slate-500 ml-2">{reviewRating}/5</span>
+            </div>
+
+            {/* Comment */}
+            <textarea
+              value={reviewComment}
+              onChange={(e) => setReviewComment(e.target.value)}
+              placeholder="Tulis pengalaman kamu tentang produk ini..."
+              rows={3}
+              className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium text-slate-900 bg-slate-50/50 focus:outline-none focus:ring-2 focus:ring-orange-500 resize-none"
+            />
+
+            <button
+              onClick={submitReview}
+              disabled={!reviewComment.trim()}
+              className="w-full bg-orange-600 text-white py-3 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-orange-700 transition disabled:opacity-40 cursor-pointer"
+            >
+              Kirim Ulasan
+            </button>
+
+            {/* Existing Reviews */}
+            {(allReviews[reviewProduct.id] || []).length > 0 && (
+              <div className="border-t border-slate-100 pt-4 space-y-3">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Ulasan Sebelumnya</p>
+                {allReviews[reviewProduct.id].slice().reverse().map((r, i) => (
+                  <div key={i} className="bg-slate-50 rounded-xl p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs font-black text-slate-800">{r.name}</span>
+                      <div className="text-orange-400 text-[10px]">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</div>
+                    </div>
+                    <p className="text-[11px] text-slate-600 font-medium leading-relaxed">{r.comment}</p>
+                    <p className="text-[9px] text-slate-400 mt-1">{new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 🖼️ LIGHTBOX */}
+      {lightboxImage && (
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setLightboxImage(null)}>
+          <div className="relative max-w-2xl w-full" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setLightboxImage(null)} className="absolute -top-12 right-0 w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center hover:bg-white/30 transition cursor-pointer">✕</button>
+            <img src={lightboxImage.src} alt={lightboxImage.name} className="w-full rounded-2xl shadow-2xl object-contain max-h-[80vh]" />
+            <p className="text-center text-white font-black text-sm mt-4">{lightboxImage.name}</p>
+          </div>
+        </div>
+      )}
 
     </div>
   );

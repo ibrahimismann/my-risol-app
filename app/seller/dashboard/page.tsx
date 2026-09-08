@@ -14,6 +14,7 @@ interface DbProduct {
   image: string;
   category: string;
   is_active?: boolean;
+  stock?: number;
   created_at?: string;
 }
 
@@ -27,10 +28,16 @@ interface Order {
   total_price: number;
   status: string;
   created_at: string;
+  products?: Array<{
+    id: number;
+    name: string;
+    price: number;
+    quantity: number;
+  }>;
 }
 
 type Tab = 'overview' | 'products' | 'orders' | 'customers' | 'settings';
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
+type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Diantar' | 'Selesai';
 type PaymentFilter = 'Semua' | 'COD' | 'QRIS';
 
 const EMPTY_PRODUCT_FORM = {
@@ -40,6 +47,7 @@ const EMPTY_PRODUCT_FORM = {
   badge: '',
   image: '',
   category: 'Gurih',
+  stock: '',
 };
 
 export default function SellerDashboardPage() {
@@ -121,6 +129,7 @@ export default function SellerDashboardPage() {
       badge: p.badge || '',
       image: p.image || '',
       category: p.category || 'Gurih',
+      stock: p.stock !== undefined ? String(p.stock) : '',
     });
     setShowProductModal(true);
   };
@@ -132,6 +141,10 @@ export default function SellerDashboardPage() {
     }
     setSavingProduct(true);
 
+    // Tentukan status aktif berdasarkan stok:
+    // - Stok > 0 → produk aktif (ditampilkan)
+    // - Stok = 0 → produk tidak aktif (disembunyikan)
+    const stockValue = productForm.stock ? Number(productForm.stock) : 999;
     const payload = {
       name: productForm.name.trim(),
       price: Number(productForm.price),
@@ -139,6 +152,8 @@ export default function SellerDashboardPage() {
       badge: productForm.badge.trim(),
       image: productForm.image.trim(),
       category: productForm.category,
+      stock: stockValue,
+      is_active: stockValue > 0,
     };
 
     if (editingProduct) {
@@ -147,7 +162,10 @@ export default function SellerDashboardPage() {
         showToast('Gagal menyimpan perubahan produk ❌');
       } else {
         setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? { ...p, ...payload } : p)));
-        showToast(`Produk "${payload.name}" berhasil diperbarui ✅`);
+        showToast(stockValue > 0
+          ? `Produk "${payload.name}" berhasil diperbarui dan ditampilkan ✅`
+          : `Produk "${payload.name}" berhasil diperbarui dan disembunyikan (stok ${stockValue}) ✅`
+        );
         setShowProductModal(false);
       }
     } else {
@@ -155,12 +173,74 @@ export default function SellerDashboardPage() {
       if (error) {
         showToast('Gagal menambahkan produk baru ❌');
       } else {
-        if (data && data[0]) setProducts((prev) => [...prev, data[0]]);
-        showToast(`Produk "${payload.name}" berhasil ditambahkan ke menu ✅`);
+        if (data && data[0]) {
+          const newProduct = data[0];
+          setProducts((prev) => [...prev, newProduct]);
+          showToast(stockValue > 0
+            ? `Produk "${payload.name}" berhasil ditambahkan ke menu ✅`
+            : `Produk "${payload.name}" berhasil ditambahkan tapi disembunyikan (stok ${stockValue}) ✅`
+          );
+        }
         setShowProductModal(false);
       }
     }
     setSavingProduct(false);
+  };
+
+  // ⚡ Quick stock update — inline dari kartu produk
+  const [editingStockId, setEditingStockId] = useState<number | null>(null);
+  const [editingStockValue, setEditingStockValue] = useState('');
+
+  const [editingPriceId, setEditingPriceId] = useState<number | null>(null);
+  const [editingPriceValue, setEditingPriceValue] = useState('');
+
+  const saveQuickStock = async (p: DbProduct) => {
+    const newStock = Number(editingStockValue);
+    if (isNaN(newStock) || newStock < 0) {
+      showToast('Stok harus berupa angka positif ⚠️');
+      return;
+    }
+
+    // Tentukan status aktif berdasarkan stok baru:
+    // - Stok > 0 → produk aktif (ditampilkan)
+    // - Stok = 0 → produk tidak aktif (disembunyikan)
+    const newIsActive = newStock > 0;
+
+    const { error } = await supabase
+      .from('products')
+      .update({ stock: newStock, is_active: newIsActive })
+      .eq('id', p.id);
+    if (error) {
+      showToast('Gagal mengubah stok ❌ — Pastikan kolom "stock" sudah ada di tabel products Supabase');
+    } else {
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, stock: newStock, is_active: newIsActive } : x)));
+      showToast(
+        newIsActive
+          ? `Stok "${p.name}" diperbarui ke ${newStock} dan produk kembali ditampilkan ✅`
+          : `Stok "${p.name}" diatur ke ${newStock} dan produk disembunyikan dari beranda ✅`
+      );
+    }
+    setEditingStockId(null);
+  };
+
+  const saveQuickPrice = async (p: DbProduct) => {
+    const newPrice = Number(editingPriceValue);
+    if (isNaN(newPrice) || newPrice < 0) {
+      showToast('Harga harus berupa angka positif ⚠️');
+      return;
+    }
+
+    const { error } = await supabase
+      .from('products')
+      .update({ price: newPrice })
+      .eq('id', p.id);
+    if (error) {
+      showToast('Gagal mengubah harga ❌');
+    } else {
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, price: newPrice } : x)));
+      showToast(`Harga "${p.name}" diperbarui ke Rp ${newPrice.toLocaleString('id-ID')} ✅`);
+    }
+    setEditingPriceId(null);
   };
 
   const toggleProductActive = async (p: DbProduct) => {
@@ -281,7 +361,11 @@ export default function SellerDashboardPage() {
 
   const fetchOrders = async () => {
     setLoadingOrders(true);
-    const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
+    // Explicitly select field products (jsonb) agar tersedia saat admin membuka modal detail.
+    const { data, error } = await supabase
+      .from('orders')
+      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products')
+      .order('created_at', { ascending: false });
     if (error) {
       showToast('Gagal memuat data pesanan dari database ❌');
     } else {
@@ -307,35 +391,173 @@ export default function SellerDashboardPage() {
     }).catch(() => {});
   };
 
-  const updateOrderStatus = async (id: number, newStatus: string) => {
-    setUpdatingOrderId(id);
-    const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', id);
+  // Kurangi stok produk secara real-time setiap kali pesanan diproses / diselesaikan.
+  // Status stok di tabel products akan ikut turun, dan jika stok habis (0) maka
+  // status produk otomatis berubah jadi "Habis" (is_active = false).
+  const deductOrderStock = async (order: any) => {
+    // Validasi: produk harus ada dalam bentuk array dengan field id & quantity yang valid.
+    if (!order || !order.products || !Array.isArray(order.products)) {
+      // Tidak ada data produk dalam pesanan ini — tampilkan notifikasi ke admin.
+      showToast('Data produk dalam pesanan tidak ditemukan — stok tidak dapat dikurangi.');
+      return;
+    }
+
+    // Terima id sebagai number atau string (karena jsonb bisa mengubah type).
+    const validItems = order.products.filter(
+      (item: any) =>
+        item &&
+        (typeof item.id === 'number' || typeof item.id === 'string') &&
+        typeof item.quantity === 'number'
+    );
+
+    if (validItems.length === 0) {
+      // Semua item tidak valid — tampilkan notifikasi ke admin.
+      showToast('Data produk dalam pesanan tidak valid — stok tidak dapat dikurangi.');
+      return;
+    }
+
+    type StockUpdate = { id: number; quantity: number };
+    const stockUpdates: StockUpdate[] = validItems.map((item: any) => ({
+      // Konversi id ke number (jika string).
+      id: typeof item.id === 'string' ? Number(item.id) : item.id,
+      quantity: Math.max(1, item.quantity), // quantity minimal 1
+    }));
+
+    // Pastikan semua id adalah number yang valid.
+    const filteredUpdates = stockUpdates.filter((u) => !isNaN(u.id));
+
+    if (filteredUpdates.length === 0) {
+      showToast('Tidak ada produk valid dalam pesanan — stok tidak dapat dikurangi.');
+      return;
+    }
+
+    // 1) Ambil stok terkini semua produk yang terlibat (supaya timpa-an tidak ketimpa)
+    const productIds = [...new Set(filteredUpdates.map((u) => u.id))];
+    const { data: currentProducts } = await supabase
+      .from('products')
+      .select('id, stock, is_active, name')
+      .in('id', productIds);
+
+    if (!currentProducts || currentProducts.length === 0) {
+      // Produk tidak ditemukan di database — mungkin sudah dihapus.
+      return;
+    }
+
+    const stockMap = new Map(currentProducts.map((p: any) => [p.id, p]));
+
+    // 2) Hitung stok baru per produk & kumpulkan yang habis
+    type UpdateRow = { id: number; stock: number };
+    const updates: UpdateRow[] = [];
+    const depletedProducts: string[] = [];
+
+    for (const u of filteredUpdates) {
+      const product = stockMap.get(u.id);
+      if (!product) continue;
+
+      const currentStock = Number(product.stock ?? 0);
+      const newStock = Math.max(0, currentStock - u.quantity);
+
+      updates.push({ id: product.id, stock: newStock });
+
+      if (newStock === 0 && !product.is_active) {
+        depletedProducts.push(product.name);
+      }
+    }
+
+    if (updates.length === 0) return;
+
+    // 3) Commit ke Supabase: set stok ke nilai baru per produk
+    for (const u of updates) {
+      await supabase
+        .from('products')
+        .update({ stock: u.stock, is_active: u.stock === 0 ? false : undefined })
+        .eq('id', u.id);
+    }
+
+    // 4) Refresh state produk lokal agar UI sinkron
+    setProducts((prev) =>
+      prev.map((p) => {
+        const u = updates.find((x) => x.id === p.id);
+        if (!u) return p;
+        const next: any = { ...p, stock: u.stock };
+        if (u.stock === 0) next.is_active = false;
+        return next;
+      })
+    );
+
+    // 5) Notifikasi ke admin bila ada produk yang stoknya habis dalam pesanan ini
+    if (depletedProducts.length > 0) {
+      showToast(`Stok "${depletedProducts.join('", "')}" habis! Produk otomatis ditandai "Habis".`);
+    }
+  };
+
+  const updateOrderStatus = async (id: number | string, newStatus: string) => {
+    const numericId = typeof id === 'string' ? Number(id) : id;
+    if (isNaN(numericId)) {
+      showToast('ID pesanan tidak valid ❌');
+      return;
+    }
+
+    setUpdatingOrderId(numericId);
+
+    // Ambil data pesanan lengkap beserta field products (jsonb) agar stok bisa dikurangin.
+    // Kita select secara eksplisit agar Supabase mengembalikan field jsonb ini.
+    const { data: orderData } = await supabase
+      .from('orders')
+      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products')
+      .eq('id', numericId)
+      .single();
+    const targetOrder = orderData || orders.find((o) => o.id === numericId);
+
+    const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', numericId);
+
     if (error) {
       showToast('Gagal memperbarui status pesanan ❌');
     } else {
-      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
-      showToast(`Status pesanan #ORD-${id} diperbarui menjadi "${newStatus}" ✅`);
+      setOrders((prev) => prev.map((o) => (o.id === numericId ? { ...o, status: newStatus } : o)));
+      showToast(`Status pesanan #ORD-${numericId} diperbarui menjadi "${newStatus}" ✅`);
+
       // Simpan notifikasi ke localStorage untuk user yang punya pesanan
-      const updatedOrder = orders.find((o) => o.id === id);
+      const updatedOrder = orders.find((o) => o.id === numericId) || targetOrder;
       if (updatedOrder?.phone) {
         const notifKey = `notifications_${updatedOrder.phone}`;
         const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
-        const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
+        const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Diantar' ? 'sedang diantar' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
         existing.unshift({
           id: Date.now(),
-          orderId: id,
-          message: `Pesanan #ORD-${id} ${statusText}!`,
+          orderId: numericId,
+          message: `Pesanan #ORD-${numericId} ${statusText}!`,
           status: newStatus,
           read: false,
           createdAt: new Date().toISOString(),
         });
         localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
       }
+
+      // Catatan: stok di halaman utama sudah berkurang saat user menambahkan item ke keranjang.
+      // Jadi kita tidak perlu mengurangi stok lagi saat admin menyelesaikan pesanan.
+      // Namun, kita tetap perlu me-refresh data produk dari database untuk sinkronisasi.
+      // (Tidak ada pengurangan stok di sini karena stok sudah dikurangkan saat add to cart)
+
+      // Refresh ulang data produk dari Supabase supaya UI selalu sinkron
+      // dengan nilai stok terkini di database (post-decrement).
+      const { data: refreshedProducts } = await supabase
+        .from('products')
+        .select('*')
+        .order('id', { ascending: true });
+      if (refreshedProducts) {
+        setProducts(refreshedProducts);
+      } else {
+        // Fallback: jika refresh gagal, setengah state lokal tetap dipakai.
+        fetchProducts();
+      }
+
       // Kirim email notifikasi jika status = Selesai
       if (newStatus === 'Selesai' && updatedOrder) {
         sendOrderReadyEmail(updatedOrder);
       }
     }
+
     setUpdatingOrderId(null);
   };
 
@@ -521,6 +743,7 @@ export default function SellerDashboardPage() {
     const totalRevenue = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
+    const delivering = orders.filter((o) => o.status === 'Diantar').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     const avgOrder = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
 
@@ -545,8 +768,26 @@ export default function SellerDashboardPage() {
     });
     const maxRevenue = Math.max(...revenueByDay.map((r) => r.total), 1);
 
-    return { totalOrders, totalRevenue, pending, processing, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue };
-  }, [orders]);
+    // 📊 Top products by order count
+    const productCount: Record<string, { name: string; count: number; revenue: number }> = {};
+    orders.forEach((o: any) => {
+      if (!o.products || !Array.isArray(o.products)) return;
+      o.products.forEach((item: any) => {
+        const key = item.name;
+        if (!productCount[key]) productCount[key] = { name: key, count: 0, revenue: 0 };
+        productCount[key].count += item.quantity || 1;
+        productCount[key].revenue += (item.price || 0) * (item.quantity || 1);
+      });
+    });
+    const topProducts = Object.values(productCount).sort((a, b) => b.count - a.count).slice(0, 5);
+
+    // 📦 Low stock products
+    const lowStockProducts = products.filter((p) => (p.stock ?? 999) > 0 && (p.stock ?? 999) <= 5);
+    // 🚫 Out of stock products
+    const outOfStockProducts = products.filter((p) => (p.stock ?? 999) === 0);
+
+    return { totalOrders, totalRevenue, pending, processing, delivering, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue, topProducts, lowStockProducts, outOfStockProducts };
+  }, [orders, products]);
 
   // ============= CUSTOMERS (derived from orders) =============
   const customers = useMemo(() => {
@@ -612,6 +853,7 @@ export default function SellerDashboardPage() {
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
+    if (status === 'Diantar') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
@@ -730,7 +972,16 @@ export default function SellerDashboardPage() {
         </div>
 
         <nav className="relative flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-          {navItems.map((item) => (
+          {navItems.map((item) => {
+            // Badge per item
+            const badge = (() => {
+              if (item.id === 'products') return products.length > 0 ? products.length : null;
+              if (item.id === 'orders') return stats.pending > 0 ? stats.pending : null;
+              if (item.id === 'customers') return customers.length > 0 ? customers.length : null;
+              if (item.id === 'settings') return <span className="text-[9px] font-black text-orange-300">⚙️</span>;
+              return null;
+            })();
+            return (
             <button
               key={item.id}
               onClick={() => { setActiveTab(item.id); setIsSidebarOpen(false); }}
@@ -738,14 +989,14 @@ export default function SellerDashboardPage() {
             >
               {item.icon}
               {item.label}
-              {item.id === 'products' && products.length > 0 && (
-                <span className={`ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === item.id ? 'bg-white/20' : 'bg-white/10'}`}>{products.length}</span>
-              )}
-              {item.id === 'orders' && stats.pending > 0 && (
-                <span className={`ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === item.id ? 'bg-white/20' : 'bg-amber-500 text-slate-900'}`}>{stats.pending}</span>
+              {badge && (
+                <span className={`ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === item.id ? 'bg-white/20' : item.id === 'settings' ? 'bg-orange-500/20 text-orange-300' : 'bg-amber-500 text-slate-900'}`}>
+                  {item.id === 'settings' ? '' : badge}
+                </span>
               )}
             </button>
-          ))}
+          );})}
+
         </nav>
 
         {/* Kartu profil admin — memperjelas siapa yang sedang login */}
@@ -1048,6 +1299,10 @@ export default function SellerDashboardPage() {
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.processing / stats.totalOrders) * 100 : 0}%` }}></div></div>
                     </div>
                     <div>
+                      <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-violet-600">Diantar</span><span className="text-slate-900">{stats.delivering}</span></div>
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-violet-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.delivering / stats.totalOrders) * 100 : 0}%` }}></div></div>
+                    </div>
+                    <div>
                       <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-emerald-600">Selesai</span><span className="text-slate-900">{stats.done}</span></div>
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.done / stats.totalOrders) * 100 : 0}%` }}></div></div>
                     </div>
@@ -1086,6 +1341,93 @@ export default function SellerDashboardPage() {
                   </div>
                 </div>
               </div>
+
+              {/* 🏆 Top Products */}
+              {stats.topProducts.length > 0 && (
+              <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-100 shadow-sm">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h4 className="font-black text-slate-900 text-sm">Produk Terlaris</h4>
+                    <p className="text-[11px] text-slate-400 font-medium">Berdasarkan jumlah pesanan</p>
+                  </div>
+                  <span className="text-2xl">🏆</span>
+                </div>
+                <div className="space-y-3">
+                  {stats.topProducts.map((p, i) => (
+                    <div key={i} className="flex items-center gap-4 p-3 rounded-2xl bg-slate-50/80 hover:bg-slate-50 transition">
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-xs font-black shrink-0 ${i === 0 ? 'bg-orange-500 text-white' : i === 1 ? 'bg-slate-400 text-white' : i === 2 ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-500'}`}>{i + 1}</div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold text-slate-800 truncate">{p.name}</p>
+                        <p className="text-[10px] text-slate-400 font-medium">{p.count}x dipesan</p>
+                      </div>
+                      <p className="text-xs font-black text-orange-600 whitespace-nowrap">Rp {p.revenue.toLocaleString('id-ID')}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              )}
+
+              {/* 🚫 Out of Stock Alert */}
+              {stats.outOfStockProducts.length > 0 && (
+              <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-3xl p-6 md:p-8 border border-slate-700 shadow-sm text-white">
+                <div className="flex items-center gap-3 mb-5">
+                  <div className="w-10 h-10 rounded-2xl bg-red-500 text-white flex items-center justify-center shadow-lg shadow-red-500/40">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+                  </div>
+                  <div>
+                    <h4 className="font-black text-white text-sm">Produk Habis!</h4>
+                    <p className="text-[11px] text-slate-300 font-medium">{stats.outOfStockProducts.length} produk sudah ludes dan tidak bisa dipesan</p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {stats.outOfStockProducts.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-red-500/20 text-red-400 flex items-center justify-center text-xs font-black">0</div>
+                        <div>
+                          <p className="text-xs font-bold text-white">{p.name}</p>
+                          <p className="text-[10px] text-slate-400 font-medium">Rp {Number(p.price).toLocaleString('id-ID')}</p>
+                        </div>
+                      </div>
+                      <button onClick={() => { setActiveTab('products'); }} className="text-[10px] font-black text-orange-400 bg-orange-500/10 hover:bg-orange-500/20 px-3 py-1.5 rounded-lg transition cursor-pointer">Isi Ulang &rarr;</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              )}
+
+              {/* 📦 Low Stock Alert */}
+              {stats.lowStockProducts.length > 0 && (
+              <div className="bg-gradient-to-br from-red-50 to-amber-50 rounded-3xl p-6 md:p-8 border border-red-100 shadow-sm">
+                <div className="flex items-center gap-3 mb-6">
+                  <div className="w-10 h-10 rounded-2xl bg-red-500 text-white flex items-center justify-center shadow-md shadow-red-500/30">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+                  </div>
+                  <div>
+                    <h4 className="font-black text-red-700 text-sm">Stok Hampir Habis!</h4>
+                    <p className="text-[11px] text-red-500 font-medium">{stats.lowStockProducts.length} produk perlu segera diisi ulang</p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {stats.lowStockProducts.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-white/80 border border-red-100">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center text-xs">⚠️</div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-800">{p.name}</p>
+                          <p className="text-[10px] text-slate-400 font-medium">Rp {Number(p.price).toLocaleString('id-ID')}</p>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <p className={`text-sm font-black ${(p.stock ?? 999) === 0 ? 'text-red-600' : 'text-amber-600'}`}>{p.stock ?? 0}</p>
+                        <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">stok tersisa</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button onClick={() => setActiveTab('products')} className="w-full mt-4 text-xs font-black text-red-600 bg-white hover:bg-red-50 py-3 rounded-2xl transition cursor-pointer border border-red-100">Kelola Stok Produk &rarr;</button>
+              </div>
+              )}
 
               <div className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
                 <div className="flex items-center justify-between px-6 md:px-8 py-5 border-b border-slate-100">
@@ -1136,43 +1478,119 @@ export default function SellerDashboardPage() {
                   <p className="text-slate-400 text-xs font-bold">{products.length === 0 ? 'Belum ada produk. Tambahkan menu pertama Anda!' : 'Tidak ada produk yang cocok dengan pencarian.'}</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {filteredProducts.map((p) => (
-                    <div key={p.id} className={`bg-white rounded-3xl border shadow-sm overflow-hidden group transition-opacity ${p.is_active === false ? 'border-slate-100 opacity-60' : 'border-slate-100'}`}>
-                      <div className="relative h-36 bg-slate-100 overflow-hidden">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {filteredProducts.map((p) => {
+                    const stock = p.stock ?? 999;
+                    const isEditingStock = editingStockId === p.id;
+                    const isEditingPrice = editingPriceId === p.id;
+                    const isOutOfStock = stock === 0;
+                    const stockLabel = isOutOfStock ? 'Stok Habis' : stock === 999 ? 'Tanpa Stok' : String(stock);
+                    const stockColor = isOutOfStock
+                      ? 'bg-red-50 text-red-600 border-red-100'
+                      : stock <= 5
+                      ? 'bg-amber-50 text-amber-600 border-amber-100'
+                      : 'bg-orange-50 text-orange-600 border-orange-100';
+
+                    return (
+                    <div key={p.id} className={`group bg-white rounded-[1.25rem] border border-slate-100 overflow-hidden transition-all duration-300 hover:shadow-xl hover:shadow-slate-200/50 hover:-translate-y-1 ${p.is_active === false ? 'opacity-55' : ''}`}>
+                      {/* Image Section */}
+                      <div className="relative h-44 bg-gradient-to-br from-slate-50 to-slate-100 overflow-hidden">
                         {p.image ? (
-                          <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                          <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 ease-out" />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-300 text-3xl">🍽️</div>
+                          <div className="w-full h-full flex items-center justify-center text-slate-200">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1} strokeLinecap="round" strokeLinejoin="round" className="w-12 h-12"><path d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                          </div>
                         )}
-                        {p.badge && <span className="absolute top-3 left-3 bg-white/95 text-orange-600 text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm">{p.badge}</span>}
-                        {p.is_active === false && <span className="absolute bottom-3 left-3 bg-slate-900/90 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm">Disembunyikan</span>}
-                        <div className="absolute top-3 right-3 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => openEditProduct(p)} className="w-8 h-8 rounded-lg bg-white/95 text-slate-700 hover:text-orange-600 flex items-center justify-center shadow-sm cursor-pointer">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
-                          </button>
-                          <button onClick={() => setDeleteTarget(p)} className="w-8 h-8 rounded-lg bg-white/95 text-slate-700 hover:text-red-600 flex items-center justify-center shadow-sm cursor-pointer">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6h16z" /></svg>
-                          </button>
-                        </div>
+                        {/* Soft gradient bottom */}
+                        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/50 via-black/10 to-transparent"></div>
+                        {/* Overlay stok habis */}
+                        {isOutOfStock && (
+                          <div className="absolute inset-0 bg-red-950/50 backdrop-blur-[2px] flex items-center justify-center">
+                            <span className="bg-red-600 text-white text-[10px] font-black px-3 py-1.5 rounded-full tracking-wide uppercase shadow-lg">Stok Habis</span>
+                          </div>
+                        )}
+
                       </div>
-                      <div className="p-4">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-[9px] font-black uppercase tracking-widest text-slate-400">{p.category}</span>
-                          <button
-                            onClick={() => toggleProductActive(p)}
-                            title={p.is_active === false ? 'Tampilkan di beranda' : 'Sembunyikan dari beranda'}
-                            className={`relative w-8 h-4.5 rounded-full transition-colors cursor-pointer shrink-0 ${p.is_active === false ? 'bg-slate-200' : 'bg-emerald-500'}`}
-                          >
-                            <span className={`absolute top-0.5 w-3.5 h-3.5 bg-white rounded-full shadow-sm transition-transform ${p.is_active === false ? 'translate-x-0.5' : 'translate-x-4'}`}></span>
-                          </button>
+
+                      {/* Content Section */}                        <div className="p-5">
+                          {/* Name */}
+                          <h4 className="font-extrabold text-slate-900 text-[15px] leading-snug mb-1.5 line-clamp-1">{p.name}</h4>
+                          {/* Description */}
+                          <p className="text-[11px] text-slate-400 font-medium leading-relaxed line-clamp-2 mb-4 min-h-[30px]">{p.description}</p>
+
+                          <div className="flex items-end justify-between gap-3">
+                            <div>
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300 mb-0.5">Harga</p>
+                              {isEditingPrice ? (
+                                <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
+                                  <input
+                                    type="number"
+                                    value={editingPriceValue}
+                                    onChange={(e) => setEditingPriceValue(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') saveQuickPrice(p); if (e.key === 'Escape') setEditingPriceId(null); }}
+                                    autoFocus
+                                    min="0"
+                                    className="w-16 px-1.5 py-1 text-xs font-black text-center rounded-lg border-0 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 shadow-sm"
+                                  />
+                                  <button onClick={() => saveQuickPrice(p)} className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center cursor-pointer hover:bg-orange-600 transition shadow-sm">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+                                  </button>
+                                  <button onClick={() => setEditingPriceId(null)} className="w-7 h-7 rounded-lg bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer hover:bg-slate-300 transition">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => { setEditingPriceId(p.id); setEditingPriceValue(String(p.price)); }}
+                                  className="cursor-pointer group/price"
+                                  title="Klik untuk edit harga"
+                                >
+                                  <p className="font-black text-orange-500 text-lg leading-none group-hover/price:text-orange-600 transition">Rp {Number(p.price).toLocaleString('id-ID')}</p>
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-slate-400 group-hover/price:text-orange-500 transition"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Stok */}
+                            <div className="text-right">
+                              <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300 mb-0.5">Stok</p>
+                              {isEditingStock ? (
+                                <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
+                                  <input
+                                    type="number"
+                                    value={editingStockValue}
+                                    onChange={(e) => setEditingStockValue(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === 'Enter') saveQuickStock(p); if (e.key === 'Escape') setEditingStockId(null); }}
+                                    autoFocus
+                                    min="0"
+                                    className="w-14 px-1.5 py-1 text-xs font-black text-center rounded-lg border-0 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 shadow-sm"
+                                  />
+                                  <button onClick={() => saveQuickStock(p)} className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center cursor-pointer hover:bg-orange-600 transition shadow-sm">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
+                                  </button>
+                                  <button onClick={() => setEditingStockId(null)} className="w-7 h-7 rounded-lg bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer hover:bg-slate-300 transition">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() => { setEditingStockId(p.id); setEditingStockValue(String(stock === 999 ? '' : stock)); }}
+                                  className="cursor-pointer group/stock"
+                                  title="Klik untuk edit stok"
+                                >
+                                  <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold border transition-all ${stockColor} group-hover/stock:shadow-sm`}>
+                                    {stockLabel}
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 opacity-40 group-hover/stock:opacity-70 transition"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+                                  </div>
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <h4 className="font-black text-slate-900 text-sm mb-1 truncate">{p.name}</h4>
-                        <p className="text-xs text-slate-400 font-medium line-clamp-2 mb-3 h-8">{p.description}</p>
-                        <p className="font-black text-orange-600 text-sm">Rp {Number(p.price).toLocaleString('id-ID')}</p>
-                      </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1201,7 +1619,7 @@ export default function SellerDashboardPage() {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
+                  {(['Semua', 'Pending', 'Diproses', 'Diantar', 'Selesai'] as StatusFilter[]).map((s) => (
                     <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
                   ))}
                 </div>
@@ -1241,6 +1659,7 @@ export default function SellerDashboardPage() {
                   <p className="text-xs font-bold">{selectedOrderIds.length} pesanan dipilih</p>
                   <div className="flex items-center gap-2">
                     <button onClick={() => bulkUpdateStatus('Diproses')} disabled={bulkUpdating} className="text-[10px] font-black bg-blue-500 hover:bg-blue-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Diproses</button>
+                    <button onClick={() => bulkUpdateStatus('Diantar')} disabled={bulkUpdating} className="text-[10px] font-black bg-violet-500 hover:bg-violet-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Diantar</button>
                     <button onClick={() => bulkUpdateStatus('Selesai')} disabled={bulkUpdating} className="text-[10px] font-black bg-emerald-500 hover:bg-emerald-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Selesai</button>
                     <button onClick={() => setShowBulkDeleteOrdersConfirm(true)} className="text-[10px] font-black bg-red-500 hover:bg-red-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Hapus</button>
                     <button onClick={() => setSelectedOrderIds([])} className="text-[10px] font-black text-slate-300 hover:text-white px-2 cursor-pointer">Batal</button>
@@ -1436,10 +1855,14 @@ export default function SellerDashboardPage() {
                 <input type="text" value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} placeholder="Contoh: Risol Mayo Spesial" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-3 gap-4">
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Harga (Rp)</label>
                   <input type="number" value={productForm.price} onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} placeholder="3500" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Stok</label>
+                  <input type="number" value={productForm.stock} onChange={(e) => setProductForm({ ...productForm, stock: e.target.value })} placeholder="999" min="0" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
                 </div>
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Kategori</label>
@@ -1551,8 +1974,8 @@ export default function SellerDashboardPage() {
 
               <div>
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">Ubah Status</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {['Pending', 'Diproses', 'Selesai'].map((s) => (
+                <div className="grid grid-cols-4 gap-2">
+                  {['Pending', 'Diproses', 'Diantar', 'Selesai'].map((s) => (
                     <button
                       key={s}
                       onClick={() => { updateOrderStatus(viewingOrder.id, s); setViewingOrder({ ...viewingOrder, status: s }); }}

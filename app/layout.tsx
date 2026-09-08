@@ -23,7 +23,6 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-gray-50 text-gray-900">
-        {/* Konten Utama Halaman (Navbar dipindah sepenuhnya ke page.tsx) */}
         <main className="flex-grow">{children}</main>
       </body>
     </html>

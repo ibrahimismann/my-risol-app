@@ -16,7 +16,7 @@ interface Order {
   created_at: string;
 }
 
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
+type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Diantar' | 'Selesai';
 
 function OrdersContent() {
   const router = useRouter();
@@ -260,15 +260,17 @@ function OrdersContent() {
     const total = orders.length;
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
+    const delivering = orders.filter((o) => o.status === 'Diantar').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     const totalSpent = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
-    return { total, pending, processing, done, totalSpent };
+    return { total, pending, processing, delivering, done, totalSpent };
   }, [orders]);
 
   // ============= HELPERS =============
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
+    if (status === 'Diantar') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
@@ -480,6 +482,15 @@ function OrdersContent() {
             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Sedang Diproses</p>
           </div>
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                <path d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H18.75m-7.5-3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+              </svg>
+            </div>
+            <p className="text-2xl font-black text-slate-900">{stats.delivering}</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Diantar</p>
+          </div>
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
                 <path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
@@ -496,13 +507,17 @@ function OrdersContent() {
         <div className="bg-white rounded-3xl p-6 md:p-8 border border-slate-100 shadow-sm">
           <h4 className="font-black text-slate-900 text-sm mb-6">Ringkasan Status Pesanan</h4>
           <div className="space-y-4">
-            <div>
-              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-amber-600">Pending</span><span className="text-slate-900">{stats.pending}</span></div>
+            <div>              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-amber-600">Pending</span><span className="text-slate-900">{stats.pending}</span></div>
+
               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-amber-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.pending / stats.total) * 100 : 0}%` }}></div></div>
             </div>
             <div>
               <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-blue-600">Diproses</span><span className="text-slate-900">{stats.processing}</span></div>
               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.processing / stats.total) * 100 : 0}%` }}></div></div>
+            </div>
+            <div>
+              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-violet-600">Diantar</span><span className="text-slate-900">{stats.delivering}</span></div>
+              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-violet-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.delivering / stats.total) * 100 : 0}%` }}></div></div>
             </div>
             <div>
               <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-emerald-600">Selesai</span><span className="text-slate-900">{stats.done}</span></div>
@@ -530,7 +545,7 @@ function OrdersContent() {
         {/* Status Filter (hidden in public view) */}
         {!isPublicView && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
+          {(['Semua', 'Pending', 'Diproses', 'Diantar', 'Selesai'] as StatusFilter[]).map((s) => (
             <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
           ))}
         </div>
@@ -720,37 +735,60 @@ function OrdersContent() {
                 <p className="text-lg font-black text-orange-600">Rp {Number(viewingOrder.total_price).toLocaleString('id-ID')}</p>
               </div>
 
-              {/* Status Tracking */}
+              {/* Status Tracking — Visual 4-Step Progress */}
               <div>
-                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-3">Status Pesanan</p>
-                <div className="space-y-2">
-                  {(['Pending', 'Diproses', 'Selesai'] as const).map((s, idx) => {
-                    const isActive = viewingOrder.status === s;
-                    const isDone = (s === 'Pending' && (viewingOrder.status === 'Diproses' || viewingOrder.status === 'Selesai')) || (s === 'Diproses' && viewingOrder.status === 'Selesai');
-                    return (
-                      <div key={s} className={`flex items-center gap-3 p-3 rounded-2xl border transition ${isActive ? statusBadgeClass(s) : isDone ? 'bg-emerald-50/50 border-emerald-100' : 'bg-slate-50 border-slate-100'}`}>
-                        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${isDone ? 'bg-emerald-500 text-white' : isActive ? 'bg-orange-500 text-white' : 'bg-slate-200 text-slate-400'}`}>
-                          {isDone ? (
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12" /></svg>
-                          ) : isActive ? (
-                            <span className="w-2.5 h-2.5 bg-white rounded-full animate-pulse"></span>
-                          ) : (
-                            <span className="text-[10px] font-black">{idx + 1}</span>
-                          )}
-                        </div>
-                        <div className="flex-1">
-                          <p className={`text-xs font-black ${isDone ? 'text-emerald-700' : isActive ? 'text-slate-900' : 'text-slate-400'}`}>{s}</p>
-                          <p className="text-[10px] font-medium text-slate-400">
-                            {s === 'Pending' && 'Menunggu admin memproses'}
-                            {s === 'Diproses' && 'Pesanan sedang disiapkan'}
-                            {s === 'Selesai' && 'Pesanan sudah selesai'}
-                          </p>
-                        </div>
-                        {isActive && <span className="text-[9px] font-black bg-white/80 px-2 py-0.5 rounded-full">Saat Ini</span>}
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-4">Status Pesanan</p>
+                {(() => {
+                  const steps = [
+                    { key: 'Pending', label: 'Dipesan', desc: 'Pesanan diterima', icon: '📋' },
+                    { key: 'Diproses', label: 'Diproses', desc: 'Sedang disiapkan', icon: '👨‍🍳' },
+                    { key: 'Diantar', label: 'Diantar', desc: 'Dalam perjalanan', icon: '🚚' },
+                    { key: 'Selesai', label: 'Selesai', desc: 'Sudah diterima', icon: '✅' },
+                  ];
+                  const statusOrder: Record<string, number> = { Pending: 0, Diproses: 1, Diantar: 2, Selesai: 3 };
+                  const currentIdx = statusOrder[viewingOrder.status] ?? 0;
+
+                  return (
+                    <div className="relative">
+                      {/* Progress bar background */}
+                      <div className="absolute top-6 left-0 right-0 h-1 bg-slate-100 rounded-full mx-8"></div>
+                      {/* Active progress bar */}
+                      <div className="absolute top-6 left-0 h-1 bg-gradient-to-r from-orange-500 to-emerald-500 rounded-full mx-8 transition-all duration-700" style={{ width: `${(currentIdx / (steps.length - 1)) * 100}%`, maxWidth: 'calc(100% - 4rem)' }}></div>
+                      
+                      <div className="relative flex justify-between">
+                        {steps.map((step, idx) => {
+                          const isDone = idx < currentIdx;
+                          const isActive = idx === currentIdx;
+                          const isFuture = idx > currentIdx;
+                          return (
+                            <div key={step.key} className="flex flex-col items-center text-center w-1/4">
+                              {/* Circle */}
+                              <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-lg shadow-md transition-all duration-300 ${
+                                isDone ? 'bg-emerald-500 text-white shadow-emerald-500/30' :
+                                isActive ? 'bg-orange-500 text-white shadow-orange-500/30 ring-4 ring-orange-100 animate-pulse' :
+                                'bg-slate-100 text-slate-300'
+                              }`}>
+                                {isDone ? (
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="20 6 9 17 4 12" /></svg>
+                                ) : (
+                                  <span>{step.icon}</span>
+                                )}
+                              </div>
+                              {/* Label */}
+                              <p className={`text-[10px] font-black mt-2 ${isDone ? 'text-emerald-600' : isActive ? 'text-orange-600' : 'text-slate-300'}`}>{step.label}</p>
+                              <p className="text-[9px] font-medium text-slate-400 leading-tight mt-0.5">{step.desc}</p>
+                              {isActive && (
+                                <span className="mt-1.5 inline-flex items-center gap-1 bg-orange-50 text-orange-600 text-[9px] font-black px-2 py-0.5 rounded-full border border-orange-100">
+                                  <span className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-pulse"></span> Saat Ini
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
-                </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* WhatsApp Admin */}

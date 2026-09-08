@@ -192,6 +192,7 @@ export default function CheckoutPage() {
 
     e.preventDefault();
     if (isSubmittingOrder) return;
+
     setIsSubmittingOrder(true);
 
     let insertedId: number | string = Date.now();
@@ -206,6 +207,7 @@ export default function CheckoutPage() {
           payment_method: 'COD',
           total_price: totalPayment,
           status: 'Pending',
+          products: cart.map((item) => ({ id: item.id, name: item.name, quantity: item.quantity, price: item.price })),
         })
         .select()
         .single();
@@ -217,6 +219,21 @@ export default function CheckoutPage() {
       }
     } catch (err) {
       console.error('Gagal menyimpan pesanan:', err);
+    }
+
+    // 🔔 Buat notifikasi pesanan masuk di lonceng user
+    if (userData.phone) {
+      const notifKey = `notifications_${userData.phone}`;
+      const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
+      existing.unshift({
+        id: Date.now(),
+        orderId: insertedId,
+        message: `Pesanan #ORD-${insertedId} berhasil dibuat! Menunggu diproses admin.`,
+        status: 'Pending',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+      localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
     }
 
     const directUrl = getDirectWhatsAppUrl();
@@ -249,6 +266,20 @@ export default function CheckoutPage() {
       return;
     }
     if (isSubmittingOrder) return;
+
+    // 🔒 Validasi stok sebelum QRIS checkout
+    const { data: stockCheckQris } = await supabase.from('products').select('id, name, stock');
+    if (stockCheckQris) {
+      const stockMap = new Map(stockCheckQris.map((s: any) => [s.id, s.stock ?? 999]));
+      for (const item of cart) {
+        const available = stockMap.get(item.id) ?? 999;
+        if (item.quantity > available) {
+          alert(`Stok "${item.name}" tidak cukup! Tersedia: ${available}, kamu pesan: ${item.quantity}. Kurangi jumlah pesanan.`);
+          return;
+        }
+      }
+    }
+
     setIsSubmittingOrder(true);
     setQrisPollingError(false);
 
@@ -304,6 +335,22 @@ export default function CheckoutPage() {
 
       // Admin sudah konfirmasi — pesanan masuk ke DB!
       clearInterval(interval);
+
+      // 🔔 Buat notifikasi pesanan QRIS terverifikasi di lonceng user
+      if (pendingData.phone) {
+        const notifKey = `notifications_${pendingData.phone}`;
+        const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
+        existing.unshift({
+          id: Date.now(),
+          orderId: data.id,
+          message: `Pembayaran QRIS Pesanan #ORD-${data.id} terverifikasi! Pesanan sedang diproses.`,
+          status: 'Diproses',
+          read: false,
+          createdAt: new Date().toISOString(),
+        });
+        localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+      }
+
       setLastOrder(buildReceiptData(data.id, 'QRIS', 'Lunas — Terverifikasi Admin'));
       const cartKey = getCartKey();
       if (cartKey) localStorage.removeItem(cartKey);
@@ -432,6 +479,7 @@ export default function CheckoutPage() {
                     <p className="text-[10px] text-amber-700 font-bold leading-relaxed">Siapkan uang untuk ongkir yang akan dibayar langsung ke kurir saat barang sampai.</p>
                   </div>
                 )}
+
               </div>
 
               <div className="pt-2">
@@ -531,10 +579,7 @@ export default function CheckoutPage() {
             </div>
 
             <div className="space-y-3.5 pt-5 border-t border-slate-100 text-xs">
-              <div className="flex justify-between text-slate-500 font-medium">
-                <span>Subtotal Produk</span>
-                <span className="font-bold text-slate-800">Rp {subtotal.toLocaleString('id-ID')}</span>
-              </div>
+
               {shippingOption === 'delivery' && (
                 <div className="p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
                   <p className="text-[10px] text-amber-700 font-bold">Ongkir dibayar ke kurir saat barang sampai</p>
