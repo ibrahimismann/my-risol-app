@@ -66,8 +66,9 @@ export default function ProfilePage() {
           </div>
 
           {successMessage && (
-            <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold p-4 rounded-2xl">
-              ✅ {successMessage}
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold p-4 rounded-2xl flex items-start gap-2">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0 mt-0.5"><path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>
+              <span>{successMessage}</span>
             </div>
           )}
 
@@ -110,7 +111,7 @@ export default function ProfilePage() {
               />
               <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
                 <p className="text-[10px] text-amber-700 font-bold leading-relaxed">
-                  ⚠️ Isi alamat dengan LENGKAP: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, dan provinsi.
+                  Isi alamat dengan LENGKAP: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, dan provinsi.
                 </p>
                 <p className="text-[10px] text-amber-600/80 font-medium mt-1 leading-relaxed">
                   Alamat lengkap diperlukan untuk menghitung estimasi ongkir secara akurat berdasarkan jarak dari toko kami di Jakarta.

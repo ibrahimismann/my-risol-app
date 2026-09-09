@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await resend.emails.send({
       from: `RisolPro Store <${process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
       to: [email],
-      subject: `Pesanan #ORD-${orderId} Siap Di Antar! 🚚`,
+      subject: `Pesanan #ORD-${orderId} Siap Di Antar!`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
                         <span style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:1px;">RP</span>
                       </div>
                       <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:900;letter-spacing:-0.5px;">
-                        Pesanan Siap Di Antar! 🚚
+                        Pesanan Siap Di Antar!
                       </h1>
                       <p style="margin:8px 0 0;color:rgba(255,255,255,0.85);font-size:14px;font-weight:500;">
                         Risoles favoritmu sudah selesai disiapkan
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
                             <table width="100%" cellpadding="0" cellspacing="0">
                               <tr>
                                 <td width="32" valign="top">
-                                  <span style="font-size:20px;">ℹ️</span>
+                                  <span style="display:inline-block;width:22px;height:22px;background:#f59e0b;border-radius:6px;color:#ffffff;font-size:13px;font-weight:900;text-align:center;line-height:22px;">i</span>
                                 </td>
                                 <td style="padding-left:10px;">
                                   <p style="margin:0;color:#92400e;font-size:12px;font-weight:700;line-height:1.6;">

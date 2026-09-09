@@ -52,7 +52,7 @@ export default function Home() {
     setReviewComment('');
     setReviewRating(5);
     setReviewProduct(null);
-    showToast('Review berhasil dikirim! 🎉');
+    showToast('Review berhasil dikirim!');
   };
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -305,6 +305,8 @@ export default function Home() {
 
   const [products, setProducts] = useState<Product[]>(FALLBACK_PRODUCTS);
   const [productsLoading, setProductsLoading] = useState(true);
+  // Jumlah varian menu mengikuti data produk yang aktif ditampilkan (fallback = hardcode awal)
+  const variantCount = products.length;
 
 
   const fetchProducts = async () => {
@@ -804,7 +806,7 @@ export default function Home() {
 
                 <div className="p-6 space-y-1.5 text-xs font-bold text-slate-700">
                   <a href="#menu" onClick={() => setIsSidebarOpen(false)} className="group flex items-center justify-between p-3.5 rounded-2xl hover:bg-orange-50 hover:text-orange-600 transition-colors border border-transparent hover:border-orange-100">
-                    <span>Katalog Menu Risol (10 Varian)</span>
+                    <span>Katalog Menu Risol ({variantCount} Varian)</span>
                     <span className="text-slate-300 group-hover:text-orange-400 transition-colors">&rarr;</span>
                   </a>
                   <a href="#features" onClick={() => setIsSidebarOpen(false)} className="group flex items-center justify-between p-3.5 rounded-2xl hover:bg-orange-50 hover:text-orange-600 transition-colors border border-transparent hover:border-orange-100">
@@ -870,13 +872,13 @@ export default function Home() {
         <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-amber-300/20 blur-3xl"></div>
 
         <div className="relative max-w-4xl mx-auto">            <span className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-md text-white text-[10px] sm:text-xs font-extrabold px-3 sm:px-4 py-1.5 sm:py-2 rounded-full uppercase tracking-wider mb-4 sm:mb-6 border border-white/20 shadow-inner">
-             10+ Varian Kuliner Tradisional Modern Kelas Premium
+             {variantCount}+ Varian Kuliner Tradisional Modern Kelas Premium
           </span>
           <h2 className="text-2xl sm:text-4xl md:text-6xl font-black tracking-tight mb-4 sm:mb-6 leading-[1.15]">
             Risol Renyah, Lembut & <span className="text-amber-200">Lumer di Setiap Gigitan</span>
           </h2>
           <p className="text-orange-100 text-xs sm:text-sm md:text-base leading-relaxed max-w-2xl mx-auto mb-6 sm:mb-10 font-medium px-2">
-            Jelajahi 10 pilihan varian rasa terbaik buatan rumah yang diolah secara higienis setiap hari.
+            Jelajahi {variantCount} pilihan varian rasa terbaik buatan rumah yang diolah secara higienis setiap hari.
           </p>
           <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-8 sm:mb-12">
             <a href="#menu" className="group relative inline-flex items-center justify-center gap-2 bg-white text-orange-600 font-black px-8 py-4 rounded-2xl text-xs uppercase tracking-wider shadow-xl hover:shadow-2xl hover:bg-orange-50 transition-all duration-300 transform hover:-translate-y-0.5 overflow-hidden">
@@ -914,11 +916,12 @@ export default function Home() {
         </div>
       </header>
 
+
       {/* 📋 KATALOG MENU SECTION (HORIZONTAL SCROLLER / KE SAMPING) */}
       <main id="menu" className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-6 sm:mb-12">
           <div>
-            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">10 Varian Pilihan</span>
+            <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">{variantCount} Varian Pilihan</span>
             <h2 className="text-xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Katalog Menu Geser Kesamping</h2>
             <p className="text-slate-500 text-sm mt-2 font-medium">Geser slider ke samping untuk melihat seluruh varian rasa kami.</p>
           </div>
@@ -957,7 +960,7 @@ export default function Home() {
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                {cat === 'Semua' ? 'Semua (10)' : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? 'Pedas' : cat === 'Sehat' ? 'Sehat' : 'Manis'}
+                {cat === 'Semua' ? `Semua (${variantCount})` : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? 'Pedas' : cat === 'Sehat' ? 'Sehat' : 'Manis'}
               </button>
             ))}
           </div>
@@ -1034,17 +1037,21 @@ export default function Home() {
                   const avg = reviews.reduce((s, r) => s + r.rating, 0) / reviews.length;
                   return (
                     <button onClick={() => setReviewProduct(p)} className="flex items-center gap-1 mt-2 cursor-pointer group/review">
-                      <div className="flex">{'★'.repeat(Math.round(avg))}{'☆'.repeat(5 - Math.round(avg))}</div>
+                      <div className="flex text-amber-400">
+                        {[...Array(5)].map((_, i) => (
+                          <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={i < Math.round(avg) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.5} className="w-3 h-3"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                        ))}
+                      </div>
                       <span className="text-[10px] text-slate-400 font-bold group-hover/review:text-orange-600 transition">({reviews.length} ulasan)</span>
                     </button>
                   );
                 })()}
                 
-                {/* Stok */}
-                {p.stock !== undefined && p.stock !== null && p.stock <= 10 && (
-                  <div className={`flex items-center gap-1.5 mt-2 px-2.5 py-1.5 rounded-lg text-[10px] font-black ${(p.stock ?? 0) === 0 ? 'bg-red-50 text-red-600 border border-red-100' : (p.stock ?? 0) <= 3 ? 'bg-orange-50 text-orange-600 border border-orange-100' : 'bg-amber-50 text-amber-600 border border-amber-100'}`}>
+                {/* Stok — selalu tampil di semua jumlah, warna menyesuaikan tingkat ketersediaan */}
+                {p.stock !== undefined && p.stock !== null && (
+                  <div className={`flex items-center gap-1.5 mt-2 px-2.5 py-1.5 rounded-lg text-[10px] font-black ${(p.stock ?? 0) === 0 ? 'bg-red-50 text-red-600 border border-red-100' : (p.stock ?? 0) <= 10 ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
                     <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
-                    {(p.stock ?? 0) === 0 ? 'Stok Habis' : (p.stock ?? 0) <= 3 ? `Sisa ${p.stock} lagi! Buruan!` : `Sisa ${p.stock} lagi`}
+                    {(p.stock ?? 0) === 0 ? 'Stok Habis' : (p.stock ?? 0) <= 3 ? `Sisa ${p.stock} lagi! Buruan!` : `Tersedia ${Number(p.stock).toLocaleString('id-ID')} pcs`}
                   </div>
                 )}
 
@@ -1100,7 +1107,7 @@ export default function Home() {
                   </svg>
                 </div>
                 <div>
-                  <p className="text-xl md:text-2xl font-black text-white leading-none">10+</p>
+                  <p className="text-xl md:text-2xl font-black text-white leading-none">{variantCount}+</p>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1.5">Varian Rasa</p>
                 </div>
               </div>
@@ -1362,7 +1369,7 @@ export default function Home() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-orange-100 mt-1">Pelanggan Puas</p>
                 </div>
                 <div>
-                  <p className="text-2xl font-black">10+</p>
+                  <p className="text-2xl font-black">{variantCount}+</p>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-orange-100 mt-1">Varian Rasa</p>
                 </div>
               </div>
@@ -1396,7 +1403,11 @@ export default function Home() {
             <div className="flex items-center gap-4 bg-white border border-slate-100 shadow-sm rounded-2xl px-6 py-4 shrink-0">
               <div className="text-center">
                 <p className="text-2xl font-black text-slate-900">4.9</p>
-                <p className="text-amber-500 text-xs">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
               </div>
               <div className="w-px h-10 bg-slate-100"></div>
               <div>
@@ -1409,7 +1420,11 @@ export default function Home() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Mayo Spesialnya bener-bener juara! Saus mayonya creamy banget dan kulitnya renyah tahan lama.&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1423,7 +1438,11 @@ export default function Home() {
 
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Buat yang suka pedas, Risol Pedas Mercon wajib dicoba! Pedasnya nampol tapi nagih banget.&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1437,7 +1456,11 @@ export default function Home() {
 
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Varian rasanya banyak banget sampai 10 jenis! Anak-anak di rumah paling suka varian Cokelat Lumer.&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1451,7 +1474,11 @@ export default function Home() {
 
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Keju Mozzarellanya juara banget, lelehan kejunya masih kerasa sampai suapan terakhir. Pasti order lagi!&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1465,7 +1492,11 @@ export default function Home() {
 
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Order lewat WhatsApp gampang banget, admin fast response dan risolnya sampai masih anget!&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1479,7 +1510,11 @@ export default function Home() {
 
             <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col justify-between hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
               <div>
-                <p className="text-amber-500 text-xs mb-3">⭐⭐⭐⭐⭐</p>
+                <div className="flex text-amber-400 mb-3">
+                  {[...Array(5)].map((_, i) => (
+                    <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                  ))}
+                </div>
                 <p className="text-slate-600 text-xs leading-relaxed mb-6 italic">&quot;Risol Tuna Mayo Spicy-nya unik dan enak, cocok buat yang bosan sama rasa risol biasa.&quot;</p>
               </div>
               <div className="flex items-center gap-3">
@@ -1533,7 +1568,7 @@ export default function Home() {
               Hubungi Kontak Kami
             </h5>
             <div className="space-y-2">
-              <p className="text-slate-400 text-xs">WhatsApp: <span className="text-white font-semibold">0882-1153-3529</span></p>
+              <p className="text-slate-400 text-xs">WhatsApp: <span className="text-white font-semibold">0813-1452-7940</span></p>
               <p className="text-slate-400 text-xs">Lokasi: Jl. Raya Jajanan Pasar No. 45, Jakarta</p>
             </div>
           </div>
@@ -1766,7 +1801,11 @@ export default function Home() {
                   <div key={i} className="bg-slate-50 rounded-xl p-3">
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-black text-slate-800">{r.name}</span>
-                      <div className="text-orange-400 text-[10px]">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</div>
+                      <div className="flex text-orange-400">
+                        {[...Array(5)].map((_, i) => (
+                          <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={i < r.rating ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.5} className="w-3 h-3"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
+                        ))}
+                      </div>
                     </div>
                     <p className="text-[11px] text-slate-600 font-medium leading-relaxed">{r.comment}</p>
                     <p className="text-[9px] text-slate-400 mt-1">{new Date(r.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</p>

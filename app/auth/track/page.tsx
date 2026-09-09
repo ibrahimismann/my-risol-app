@@ -118,7 +118,7 @@ export default function SellerDashboardPage() {
 
   const saveProduct = async () => {
     if (!productForm.name.trim() || !productForm.price) {
-      showToast('Nama produk dan harga wajib diisi ⚠️');
+      showToast('Nama produk dan harga wajib diisi');
       return;
     }
     setSavingProduct(true);
@@ -135,19 +135,19 @@ export default function SellerDashboardPage() {
     if (editingProduct) {
       const { error } = await supabase.from('products').update(payload).eq('id', editingProduct.id);
       if (error) {
-        showToast('Gagal menyimpan perubahan produk ❌');
+        showToast('Gagal menyimpan perubahan produk');
       } else {
         setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? { ...p, ...payload } : p)));
-        showToast(`Produk "${payload.name}" berhasil diperbarui ✅`);
+        showToast(`Produk "${payload.name}" berhasil diperbarui`);
         setShowProductModal(false);
       }
     } else {
       const { data, error } = await supabase.from('products').insert(payload).select();
       if (error) {
-        showToast('Gagal menambahkan produk baru ❌');
+        showToast('Gagal menambahkan produk baru');
       } else {
         if (data && data[0]) setProducts((prev) => [...prev, data[0]]);
-        showToast(`Produk "${payload.name}" berhasil ditambahkan ke menu ✅`);
+        showToast(`Produk "${payload.name}" berhasil ditambahkan ke menu`);
         setShowProductModal(false);
       }
     }
@@ -159,10 +159,10 @@ export default function SellerDashboardPage() {
     setDeletingProduct(true);
     const { error } = await supabase.from('products').delete().eq('id', deleteTarget.id);
     if (error) {
-      showToast('Gagal menghapus produk ❌');
+      showToast('Gagal menghapus produk');
     } else {
       setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-      showToast(`Produk "${deleteTarget.name}" dihapus dari menu 🗑️`);
+      showToast(`Produk "${deleteTarget.name}" dihapus dari menu`);
       setDeleteTarget(null);
     }
     setDeletingProduct(false);
@@ -192,10 +192,10 @@ export default function SellerDashboardPage() {
     setUpdatingOrderId(id);
     const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', id);
     if (error) {
-      showToast('Gagal memperbarui status pesanan ❌');
+      showToast('Gagal memperbarui status pesanan');
     } else {
       setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status: newStatus } : o)));
-      showToast(`Status pesanan #ORD-${id} diperbarui menjadi "${newStatus}" ✅`);
+      showToast(`Status pesanan #ORD-${id} diperbarui menjadi "${newStatus}"`);
     }
     setUpdatingOrderId(null);
   };
@@ -377,7 +377,7 @@ export default function SellerDashboardPage() {
         <div className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button onClick={() => setIsSidebarOpen(true)} className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center">
-              <span className="font-black text-sm">☰</span>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" className="w-4.5 h-4.5 text-slate-700"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
             </button>
             <div>
               <h2 className="font-black text-slate-900 text-sm md:text-base">{navItems.find((n) => n.id === activeTab)?.label}</h2>
@@ -401,7 +401,7 @@ export default function SellerDashboardPage() {
                 <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:18px_18px]"></div>
                 <div className="relative">
                   <p className="text-xs font-bold uppercase tracking-widest text-orange-100 mb-2">Selamat Datang Kembali</p>
-                  <h3 className="text-2xl md:text-3xl font-black mb-2">{adminSession?.name || 'Admin RisolPro'} 👋</h3>
+                  <h3 className="text-2xl md:text-3xl font-black mb-2">{adminSession?.name || 'Admin RisolPro'}</h3>
                   <p className="text-orange-100 text-xs md:text-sm font-medium max-w-lg">Berikut ringkasan performa toko RisolPro hari ini. Pantau pesanan, produk, dan pelanggan secara real-time.</p>
                 </div>
               </div>
@@ -527,7 +527,9 @@ export default function SellerDashboardPage() {
                 <div className="py-20 text-center text-slate-400 text-xs font-bold">Memuat data produk...</div>
               ) : filteredProducts.length === 0 ? (
                 <div className="bg-white rounded-3xl border border-dashed border-slate-200 py-16 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-50 flex items-center justify-center text-2xl">📦</div>
+                  <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-50 flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8 text-slate-300"><path d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                  </div>
                   <p className="text-slate-400 text-xs font-bold">{products.length === 0 ? 'Belum ada produk. Tambahkan menu pertama Anda!' : 'Tidak ada produk yang cocok dengan pencarian.'}</p>
                 </div>
               ) : (
@@ -538,7 +540,9 @@ export default function SellerDashboardPage() {
                         {p.image ? (
                           <img src={p.image} alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                         ) : (
-                          <div className="w-full h-full flex items-center justify-center text-slate-300 text-3xl">🍽️</div>
+                          <div className="w-full h-full flex items-center justify-center text-slate-300">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-10 h-10"><path d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                          </div>
                         )}
                         {p.badge && <span className="absolute top-3 left-3 bg-white/95 text-orange-600 text-[10px] font-black px-2.5 py-1 rounded-full shadow-sm">{p.badge}</span>}
                         <div className="absolute top-3 right-3 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -707,7 +711,7 @@ export default function SellerDashboardPage() {
 
               <div>
                 <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Label Badge (opsional)</label>
-                <input type="text" value={productForm.badge} onChange={(e) => setProductForm({ ...productForm, badge: e.target.value })} placeholder="Contoh: Best Seller 🔥" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
+                <input type="text" value={productForm.badge} onChange={(e) => setProductForm({ ...productForm, badge: e.target.value })} placeholder="Contoh: Best Seller" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
               </div>
 
               <div>
@@ -738,7 +742,9 @@ export default function SellerDashboardPage() {
       {deleteTarget && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center mb-4 text-2xl">🗑️</div>
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-red-50 text-red-500 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14zM10 11v6M14 11v6" /></svg>
+            </div>
             <h3 className="font-black text-slate-900 text-sm mb-2">Hapus "{deleteTarget.name}"?</h3>
             <p className="text-xs text-slate-400 font-medium mb-6">Produk ini akan langsung hilang dari menu beranda dan tidak bisa dikembalikan.</p>
             <div className="flex gap-3">

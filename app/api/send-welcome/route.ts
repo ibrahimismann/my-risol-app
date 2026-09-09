@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     const { data, error } = await resend.emails.send({
       from: `RisolPro Store <${process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
       to: [email],
-      subject: `Selamat Datang di RisolPro, ${name}! 🎉`,
+      subject: `Selamat Datang di RisolPro, ${name}!`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
                               <tr>
                                 <td width="44" valign="top">
                                   <div style="width:40px;height:40px;background:#ea580c;border-radius:12px;text-align:center;line-height:40px;">
-                                    <span style="font-size:18px;">🛒</span>
+                                    <span style="font-size:16px;font-weight:900;color:#ffffff;">1</span>
                                   </div>
                                 </td>
                                 <td style="padding-left:14px;">
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
                               <tr>
                                 <td width="44" valign="top">
                                   <div style="width:40px;height:40px;background:#16a34a;border-radius:12px;text-align:center;line-height:40px;">
-                                    <span style="font-size:18px;">📦</span>
+                                    <span style="font-size:16px;font-weight:900;color:#ffffff;">2</span>
                                   </div>
                                 </td>
                                 <td style="padding-left:14px;">
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
                               <tr>
                                 <td width="44" valign="top">
                                   <div style="width:40px;height:40px;background:#2563eb;border-radius:12px;text-align:center;line-height:40px;">
-                                    <span style="font-size:18px;">❄️</span>
+                                    <span style="font-size:16px;font-weight:900;color:#ffffff;">3</span>
                                   </div>
                                 </td>
                                 <td style="padding-left:14px;">

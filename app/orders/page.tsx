@@ -172,7 +172,7 @@ function OrdersContent() {
       .eq('phone', userSession.phone)
       .order('created_at', { ascending: false });
     if (error) {
-      showToast('Gagal memuat data pesanan ❌');
+      showToast('Gagal memuat data pesanan');
     } else {
       setOrders(data || []);
     }
@@ -189,7 +189,7 @@ function OrdersContent() {
       .eq('id', publicOrderId)
       .single();
     if (error || !data) {
-      showToast('Pesanan tidak ditemukan ❌');
+      showToast('Pesanan tidak ditemukan');
     } else {
       setOrders([data]);
       setViewingOrder(data);
@@ -740,10 +740,10 @@ function OrdersContent() {
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-4">Status Pesanan</p>
                 {(() => {
                   const steps = [
-                    { key: 'Pending', label: 'Dipesan', desc: 'Pesanan diterima', icon: '📋' },
-                    { key: 'Diproses', label: 'Diproses', desc: 'Sedang disiapkan', icon: '👨‍🍳' },
-                    { key: 'Diantar', label: 'Diantar', desc: 'Dalam perjalanan', icon: '🚚' },
-                    { key: 'Selesai', label: 'Selesai', desc: 'Sudah diterima', icon: '✅' },
+                    { key: 'Pending', label: 'Dipesan', desc: 'Pesanan diterima', icon: 'doc' },
+                    { key: 'Diproses', label: 'Diproses', desc: 'Sedang disiapkan', icon: 'chef' },
+                    { key: 'Diantar', label: 'Diantar', desc: 'Dalam perjalanan', icon: 'truck' },
+                    { key: 'Selesai', label: 'Selesai', desc: 'Sudah diterima', icon: 'check' },
                   ];
                   const statusOrder: Record<string, number> = { Pending: 0, Diproses: 1, Diantar: 2, Selesai: 3 };
                   const currentIdx = statusOrder[viewingOrder.status] ?? 0;
@@ -768,10 +768,14 @@ function OrdersContent() {
                                 isActive ? 'bg-orange-500 text-white shadow-orange-500/30 ring-4 ring-orange-100 animate-pulse' :
                                 'bg-slate-100 text-slate-300'
                               }`}>
-                                {isDone ? (
+                                {isDone || step.icon === 'check' ? (
                                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="20 6 9 17 4 12" /></svg>
+                                ) : step.icon === 'doc' ? (
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M4 19V5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2z" /><path d="M14 3v5h5M8 13h8M8 17h5" /></svg>
+                                ) : step.icon === 'chef' ? (
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
                                 ) : (
-                                  <span>{step.icon}</span>
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>
                                 )}
                               </div>
                               {/* Label */}
@@ -793,7 +797,7 @@ function OrdersContent() {
 
               {/* WhatsApp Admin */}
               <a
-                href="https://wa.me/6288211533529"
+                href="https://wa.me/6281314527940"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 text-xs font-black transition"

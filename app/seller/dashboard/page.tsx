@@ -107,7 +107,7 @@ export default function SellerDashboardPage() {
     setLoadingProducts(true);
     const { data, error } = await supabase.from('products').select('*').order('id', { ascending: true });
     if (error) {
-      showToast('Gagal memuat data produk dari database ❌');
+      showToast('Gagal memuat data produk dari database');
     } else {
       setProducts(data || []);
     }
@@ -136,7 +136,7 @@ export default function SellerDashboardPage() {
 
   const saveProduct = async () => {
     if (!productForm.name.trim() || !productForm.price) {
-      showToast('Nama produk dan harga wajib diisi ⚠️');
+      showToast('Nama produk dan harga wajib diisi');
       return;
     }
     setSavingProduct(true);
@@ -159,26 +159,26 @@ export default function SellerDashboardPage() {
     if (editingProduct) {
       const { error } = await supabase.from('products').update(payload).eq('id', editingProduct.id);
       if (error) {
-        showToast('Gagal menyimpan perubahan produk ❌');
+        showToast('Gagal menyimpan perubahan produk');
       } else {
         setProducts((prev) => prev.map((p) => (p.id === editingProduct.id ? { ...p, ...payload } : p)));
         showToast(stockValue > 0
-          ? `Produk "${payload.name}" berhasil diperbarui dan ditampilkan ✅`
-          : `Produk "${payload.name}" berhasil diperbarui dan disembunyikan (stok ${stockValue}) ✅`
+          ? `Produk "${payload.name}" berhasil diperbarui dan ditampilkan`
+          : `Produk "${payload.name}" berhasil diperbarui dan disembunyikan (stok ${stockValue})`
         );
         setShowProductModal(false);
       }
     } else {
       const { data, error } = await supabase.from('products').insert(payload).select();
       if (error) {
-        showToast('Gagal menambahkan produk baru ❌');
+        showToast('Gagal menambahkan produk baru');
       } else {
         if (data && data[0]) {
           const newProduct = data[0];
           setProducts((prev) => [...prev, newProduct]);
           showToast(stockValue > 0
-            ? `Produk "${payload.name}" berhasil ditambahkan ke menu ✅`
-            : `Produk "${payload.name}" berhasil ditambahkan tapi disembunyikan (stok ${stockValue}) ✅`
+            ? `Produk "${payload.name}" berhasil ditambahkan ke menu`
+            : `Produk "${payload.name}" berhasil ditambahkan tapi disembunyikan (stok ${stockValue})`
           );
         }
         setShowProductModal(false);
@@ -197,7 +197,7 @@ export default function SellerDashboardPage() {
   const saveQuickStock = async (p: DbProduct) => {
     const newStock = Number(editingStockValue);
     if (isNaN(newStock) || newStock < 0) {
-      showToast('Stok harus berupa angka positif ⚠️');
+      showToast('Stok harus berupa angka positif');
       return;
     }
 
@@ -211,13 +211,13 @@ export default function SellerDashboardPage() {
       .update({ stock: newStock, is_active: newIsActive })
       .eq('id', p.id);
     if (error) {
-      showToast('Gagal mengubah stok ❌ — Pastikan kolom "stock" sudah ada di tabel products Supabase');
+      showToast('Gagal mengubah stok — Pastikan kolom "stock" sudah ada di tabel products Supabase');
     } else {
       setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, stock: newStock, is_active: newIsActive } : x)));
       showToast(
         newIsActive
-          ? `Stok "${p.name}" diperbarui ke ${newStock} dan produk kembali ditampilkan ✅`
-          : `Stok "${p.name}" diatur ke ${newStock} dan produk disembunyikan dari beranda ✅`
+          ? `Stok "${p.name}" diperbarui ke ${newStock} dan produk kembali ditampilkan`
+          : `Stok "${p.name}" diatur ke ${newStock} dan produk disembunyikan dari beranda`
       );
     }
     setEditingStockId(null);
@@ -226,7 +226,7 @@ export default function SellerDashboardPage() {
   const saveQuickPrice = async (p: DbProduct) => {
     const newPrice = Number(editingPriceValue);
     if (isNaN(newPrice) || newPrice < 0) {
-      showToast('Harga harus berupa angka positif ⚠️');
+      showToast('Harga harus berupa angka positif');
       return;
     }
 
@@ -235,22 +235,148 @@ export default function SellerDashboardPage() {
       .update({ price: newPrice })
       .eq('id', p.id);
     if (error) {
-      showToast('Gagal mengubah harga ❌');
+      showToast('Gagal mengubah harga');
     } else {
       setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, price: newPrice } : x)));
-      showToast(`Harga "${p.name}" diperbarui ke Rp ${newPrice.toLocaleString('id-ID')} ✅`);
+      showToast(`Harga "${p.name}" diperbarui ke Rp ${newPrice.toLocaleString('id-ID')}`);
     }
     setEditingPriceId(null);
+  };
+
+  // ⚡ Quick name & description update — inline dari kartu produk
+  const [editingNameId, setEditingNameId] = useState<number | null>(null);
+  const [editingNameValue, setEditingNameValue] = useState('');
+  const [editingDescId, setEditingDescId] = useState<number | null>(null);
+  const [editingDescValue, setEditingDescValue] = useState('');
+
+  const saveQuickName = async (p: DbProduct) => {
+    const newName = editingNameValue.trim();
+    if (!newName) {
+      showToast('Nama produk tidak boleh kosong');
+      return;
+    }
+    if (newName === p.name) {
+      setEditingNameId(null);
+      return;
+    }
+    const { error } = await supabase.from('products').update({ name: newName }).eq('id', p.id);
+    if (error) {
+      showToast('Gagal mengubah nama produk');
+    } else {
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, name: newName } : x)));
+      showToast(`Nama menu berhasil diubah menjadi "${newName}"`);
+    }
+    setEditingNameId(null);
+  };
+
+  const saveQuickDesc = async (p: DbProduct) => {
+    const newDesc = editingDescValue.trim();
+    if (newDesc === (p.description || '')) {
+      setEditingDescId(null);
+      return;
+    }
+    const { error } = await supabase.from('products').update({ description: newDesc }).eq('id', p.id);
+    if (error) {
+      showToast('Gagal mengubah deskripsi produk');
+    } else {
+      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, description: newDesc } : x)));
+      showToast(`Deskripsi "${p.name}" berhasil diperbarui`);
+    }
+    setEditingDescId(null);
+  };
+
+  // ============= UPLOAD GAMBAR PRODUK ke Supabase Storage (dipakai modal Ganti Gambar & form Tambah/Edit Produk) =============
+  const IMAGE_BUCKET = 'product-images';
+
+  const uploadImageToBucket = async (file: File, pathId: number | string): Promise<string | null> => {
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG/PNG/WebP)');
+      return null;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Ukuran gambar maksimal 5MB');
+      return null;
+    }
+    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    const filePath = `products/product-${pathId}-${Date.now()}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from(IMAGE_BUCKET)
+      .upload(filePath, file, { upsert: true, contentType: file.type });
+    if (uploadError) {
+      console.error('[Upload gambar] Error dari Supabase Storage:', uploadError);
+      // Tampilkan pesan error asli supaya penyebabnya jelas (bucket belum ada / RLS diblokir / dll)
+      showToast(`Gagal upload gambar ${uploadError.message}`);
+      return null;
+    }
+    const { data: publicData } = supabase.storage.from(IMAGE_BUCKET).getPublicUrl(filePath);
+    if (!publicData?.publicUrl) {
+      showToast('Gagal mendapatkan URL gambar');
+      return null;
+    }
+    return publicData.publicUrl;
+  };
+
+  // ---- Modal "Ganti Gambar" dari kartu produk ----
+  const [imageTarget, setImageTarget] = useState<DbProduct | null>(null);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const openImageModal = (p: DbProduct) => {
+    setImageTarget(p);
+    setImageUrlInput(p.image || '');
+  };
+
+  const uploadProductImage = async (file: File) => {
+    if (!imageTarget) return;
+    setUploadingImage(true);
+    const publicUrl = await uploadImageToBucket(file, imageTarget.id);
+    setUploadingImage(false);
+    if (publicUrl) {
+      setImageUrlInput(publicUrl);
+      showToast('Gambar terupload — klik Simpan untuk menerapkan');
+    }
+  };
+
+  // ---- Upload gambar di form Tambah/Edit Produk ----
+  const [uploadingFormImage, setUploadingFormImage] = useState(false);
+
+  const uploadFormProductImage = async (file: File) => {
+    setUploadingFormImage(true);
+    // Produk baru belum punya ID — pakai timestamp sebagai penanda path.
+    const pathId = editingProduct ? editingProduct.id : `new-${Date.now()}`;
+    const publicUrl = await uploadImageToBucket(file, pathId);
+    setUploadingFormImage(false);
+    if (publicUrl) {
+      setProductForm((prev) => ({ ...prev, image: publicUrl }));
+      showToast('Gambar terupload');
+    }
+  };
+
+  const saveProductImage = async () => {
+    if (!imageTarget) return;
+    const newImage = imageUrlInput.trim();
+    if (!newImage) {
+      showToast('Pilih gambar atau masukkan URL terlebih dulu');
+      return;
+    }
+    const { error } = await supabase.from('products').update({ image: newImage }).eq('id', imageTarget.id);
+    if (error) {
+      showToast('Gagal menyimpan gambar produk');
+    } else {
+      setProducts((prev) => prev.map((x) => (x.id === imageTarget.id ? { ...x, image: newImage } : x)));
+      showToast(`Gambar "${imageTarget.name}" berhasil diperbarui`);
+      setImageTarget(null);
+    }
   };
 
   const toggleProductActive = async (p: DbProduct) => {
     const newValue = !p.is_active;
     const { error } = await supabase.from('products').update({ is_active: newValue }).eq('id', p.id);
     if (error) {
-      showToast('Gagal mengubah status ketersediaan ❌');
+      showToast('Gagal mengubah status ketersediaan');
     } else {
       setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, is_active: newValue } : x)));
-      showToast(newValue ? `"${p.name}" kini tersedia di beranda ✅` : `"${p.name}" disembunyikan dari beranda 🙈`);
+      showToast(newValue ? `"${p.name}" kini tersedia di beranda` : `"${p.name}" disembunyikan dari beranda`);
     }
   };
 
@@ -259,10 +385,10 @@ export default function SellerDashboardPage() {
     setDeletingProduct(true);
     const { error } = await supabase.from('products').delete().eq('id', deleteTarget.id);
     if (error) {
-      showToast('Gagal menghapus produk ❌');
+      showToast('Gagal menghapus produk');
     } else {
       setProducts((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-      showToast(`Produk "${deleteTarget.name}" dihapus dari menu 🗑️`);
+      showToast(`Produk "${deleteTarget.name}" dihapus dari menu`);
       setDeleteTarget(null);
     }
     setDeletingProduct(false);
@@ -367,7 +493,7 @@ export default function SellerDashboardPage() {
       .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products')
       .order('created_at', { ascending: false });
     if (error) {
-      showToast('Gagal memuat data pesanan dari database ❌');
+      showToast('Gagal memuat data pesanan dari database');
     } else {
       setOrders(data || []);
     }
@@ -494,7 +620,7 @@ export default function SellerDashboardPage() {
   const updateOrderStatus = async (id: number | string, newStatus: string) => {
     const numericId = typeof id === 'string' ? Number(id) : id;
     if (isNaN(numericId)) {
-      showToast('ID pesanan tidak valid ❌');
+      showToast('ID pesanan tidak valid');
       return;
     }
 
@@ -512,10 +638,10 @@ export default function SellerDashboardPage() {
     const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', numericId);
 
     if (error) {
-      showToast('Gagal memperbarui status pesanan ❌');
+      showToast('Gagal memperbarui status pesanan');
     } else {
       setOrders((prev) => prev.map((o) => (o.id === numericId ? { ...o, status: newStatus } : o)));
-      showToast(`Status pesanan #ORD-${numericId} diperbarui menjadi "${newStatus}" ✅`);
+      showToast(`Status pesanan #ORD-${numericId} diperbarui menjadi "${newStatus}"`);
 
       // Simpan notifikasi ke localStorage untuk user yang punya pesanan
       const updatedOrder = orders.find((o) => o.id === numericId) || targetOrder;
@@ -566,10 +692,10 @@ export default function SellerDashboardPage() {
     setBulkUpdating(true);
     const { error } = await supabase.from('orders').update({ status: newStatus }).in('id', selectedOrderIds);
     if (error) {
-      showToast('Gagal memperbarui pesanan terpilih ❌');
+      showToast('Gagal memperbarui pesanan terpilih');
     } else {
       setOrders((prev) => prev.map((o) => (selectedOrderIds.includes(o.id) ? { ...o, status: newStatus } : o)));
-      showToast(`${selectedOrderIds.length} pesanan diperbarui menjadi "${newStatus}" ✅`);
+      showToast(`${selectedOrderIds.length} pesanan diperbarui menjadi "${newStatus}"`);
       // Simpan notifikasi untuk setiap pesanan yang di-update
       const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
       selectedOrderIds.forEach((orderId) => {
@@ -624,57 +750,151 @@ export default function SellerDashboardPage() {
   };
 
 
-  const exportToCsv = (rows: Record<string, any>[], filename: string) => {
-    if (rows.length === 0) {
-      showToast('Tidak ada data untuk diekspor ⚠️');
+  // ============= EKSPOR DATA ke EXCEL (.xlsx) =============
+  // File .xlsx asli: header berwarna, lebar kolom otomatis, filter, angka rapi —
+  // lebih profesional daripada CSV yang di Excel Indonesia berantakan.
+  const exportToExcel = async (
+    sheetName: string,
+    headers: string[],
+    dataRows: (string | number)[][],
+    filename: string,
+    summaryRow?: (string | number)[],
+    numberColIndexes: number[] = []
+  ) => {
+    if (dataRows.length === 0) {
+      showToast('Tidak ada data untuk diekspor');
       return;
     }
-    const headers = Object.keys(rows[0]);
-    const csvContent = [
-      headers.join(','),
-      ...rows.map((row) => headers.map((h) => `"${String(row[h] ?? '').replace(/"/g, '""')}"`).join(',')),
-    ].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    showToast('File CSV berhasil diunduh 📥');
+    try {
+      // Dynamic import — exceljs cuma dimuat saat tombol ekspor diklik, biar bundle tetap ringan.
+      const ExcelJS = await import('exceljs');
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'RisolPro Admin Panel';
+      workbook.created = new Date();
+      const sheet = workbook.addWorksheet(sheetName);
+
+      // Baris 1 = header, baris 2+ = data, baris terakhir (opsional) = total
+      sheet.addRow(headers);
+      sheet.addRows(dataRows);
+      if (summaryRow) sheet.addRow(summaryRow);
+
+      // Freeze baris header biar tetap terlihat saat scroll
+      sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+      // Filter otomatis di header
+      sheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: 1 + dataRows.length, column: headers.length },
+      };
+
+      // Lebar kolom otomatis mengikuti isi terpanjang
+      const allRows: (string | number)[][] = [headers, ...dataRows, ...(summaryRow ? [summaryRow] : [])];
+      headers.forEach((_, i) => {
+        let maxLen = 8;
+        allRows.forEach((r) => {
+          const v = r[i];
+          if (v !== undefined && v !== null) maxLen = Math.max(maxLen, String(v).length);
+        });
+        sheet.getColumn(i + 1).width = Math.min(Math.max(maxLen + 4, 12), 45);
+      });
+
+      // Style header: teks putih bold di atas blok orange brand
+      const headerRow = sheet.getRow(1);
+      headerRow.height = 24;
+      headerRow.eachCell((cell) => {
+        cell.font = { bold: true, size: 11, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEA580C' } };
+        cell.alignment = { vertical: 'middle' };
+      });
+
+      // Border tipis + zebra stripe tiap baris genap + format ribuan utk kolom angka
+      const thinEdge = { style: 'thin' as const, color: { argb: 'FFE2E8F0' } };
+      dataRows.forEach((_, idx) => {
+        const row = sheet.getRow(idx + 2);
+        row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.border = { top: thinEdge, left: thinEdge, bottom: thinEdge, right: thinEdge };
+          if (idx % 2 === 1) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+          }
+          if (numberColIndexes.includes(colNumber - 1)) {
+            cell.numFmt = '#,##0';
+            cell.alignment = { horizontal: 'right' };
+          }
+        });
+      });
+
+      // Baris TOTAL: bold, latar orange muda, garis dobel di atas
+      if (summaryRow) {
+        const totalRow = sheet.getRow(dataRows.length + 2);
+        totalRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.font = { bold: true, size: 11, color: { argb: 'FF334155' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEDD5' } };
+          cell.border = { top: { style: 'double', color: { argb: 'FFEA580C' } } };
+          if (numberColIndexes.includes(colNumber - 1)) {
+            cell.numFmt = '#,##0';
+            cell.alignment = { horizontal: 'right' };
+          }
+        });
+      }
+
+      // Generate & unduh file
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast(`File "${filename}" berhasil diunduh`);
+    } catch (e) {
+      console.error('[Ekspor Excel] Error:', e);
+      showToast('Gagal membuat file ekspor — coba lagi');
+    }
   };
 
-  const exportOrdersCsv = () => {
-    exportToCsv(
-      filteredOrders.map((o) => ({
-        ID: `ORD-${o.id}`,
-        Nama: o.buyer_name,
-        Telepon: o.phone,
-        Alamat: o.address,
-        'Metode Bayar': o.payment_method,
-        Total: o.total_price,
-        Status: o.status,
-        Tanggal: new Date(o.created_at).toLocaleString('id-ID'),
-      })),
-      `pesanan-risolpro-${new Date().toISOString().slice(0, 10)}.csv`
+  const exportOrdersExcel = () => {
+    exportToExcel(
+      'Data Pesanan',
+      ['ID Pesanan', 'Nama Pembeli', 'Telepon', 'Alamat', 'Metode Bayar', 'Total (Rp)', 'Status', 'Tanggal Pesanan'],
+      filteredOrders.map((o) => [
+        `ORD-${o.id}`,
+        o.buyer_name || '-',
+        o.phone || '-',
+        o.address || '-',
+        o.payment_method || '-',
+        Number(o.total_price || 0),
+        o.status || '-',
+        new Date(o.created_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      ]),
+      `pesanan-risolpro-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      ['', '', '', '', 'TOTAL', filteredOrders.reduce((s, o) => s + Number(o.total_price || 0), 0), '', ''],
+      [5]
     );
   };
 
-  const exportCustomersCsv = () => {
-    exportToCsv(
-      customers.map((c) => ({
-        Nama: c.name,
-        Email: c.email,
-        Telepon: c.phone,
-        Alamat: c.address,
-        Status: c.registered ? 'Akun Terdaftar' : 'Tamu (Belum Daftar)',
-        'Jumlah Order': c.totalOrders,
-        'Total Belanja': c.totalSpent,
-        'Order Terakhir': c.lastOrder ? new Date(c.lastOrder).toLocaleDateString('id-ID') : 'Belum pernah order',
-      })),
-      `pelanggan-risolpro-${new Date().toISOString().slice(0, 10)}.csv`
+  const exportCustomersExcel = () => {
+    exportToExcel(
+      'Data Pelanggan',
+      ['Nama', 'Email', 'Telepon', 'Alamat', 'Status Akun', 'Jumlah Order', 'Total Belanja (Rp)', 'Order Terakhir'],
+      customers.map((c) => [
+        c.name || '-',
+        c.email || '-',
+        c.phone || '-',
+        c.address || '-',
+        c.registered ? 'Akun Terdaftar' : 'Tamu (Belum Daftar)',
+        c.totalOrders,
+        c.totalSpent,
+        c.lastOrder ? new Date(c.lastOrder).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Belum pernah order',
+      ]),
+      `pelanggan-risolpro-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      ['', '', '', '', 'TOTAL', customers.reduce((s, c) => s + c.totalOrders, 0), customers.reduce((s, c) => s + c.totalSpent, 0), ''],
+      [5, 6]
     );
   };
 
@@ -768,12 +988,15 @@ export default function SellerDashboardPage() {
     });
     const maxRevenue = Math.max(...revenueByDay.map((r) => r.total), 1);
 
-    // 📊 Top products by order count
+    // 📊 Top products by order count — hanya produk yang MASIH ADA di menu.
+    // Produk yang sudah dihapus admin tidak ikut dihitung, meskipun datanya masih tersimpan di pesanan lama.
+    const activeProductNames = new Set(products.map((p) => p.name));
     const productCount: Record<string, { name: string; count: number; revenue: number }> = {};
     orders.forEach((o: any) => {
       if (!o.products || !Array.isArray(o.products)) return;
       o.products.forEach((item: any) => {
         const key = item.name;
+        if (!key || !activeProductNames.has(key)) return; // skip produk yang sudah dihapus
         if (!productCount[key]) productCount[key] = { name: key, count: 0, revenue: 0 };
         productCount[key].count += item.quantity || 1;
         productCount[key].revenue += (item.price || 0) * (item.quantity || 1);
@@ -978,7 +1201,12 @@ export default function SellerDashboardPage() {
               if (item.id === 'products') return products.length > 0 ? products.length : null;
               if (item.id === 'orders') return stats.pending > 0 ? stats.pending : null;
               if (item.id === 'customers') return customers.length > 0 ? customers.length : null;
-              if (item.id === 'settings') return <span className="text-[9px] font-black text-orange-300">⚙️</span>;
+              if (item.id === 'settings') return (
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z" />
+                </svg>
+              );
               return null;
             })();
             return (
@@ -991,7 +1219,7 @@ export default function SellerDashboardPage() {
               {item.label}
               {badge && (
                 <span className={`ml-auto text-[10px] font-black px-1.5 py-0.5 rounded-full ${activeTab === item.id ? 'bg-white/20' : item.id === 'settings' ? 'bg-orange-500/20 text-orange-300' : 'bg-amber-500 text-slate-900'}`}>
-                  {item.id === 'settings' ? '' : badge}
+                  {badge}
                 </span>
               )}
             </button>
@@ -1039,7 +1267,7 @@ export default function SellerDashboardPage() {
         <div className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200 px-6 py-4 flex items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-3 shrink-0">
             <button onClick={() => setIsSidebarOpen(true)} className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center">
-              <span className="font-black text-sm">☰</span>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" className="w-4.5 h-4.5 text-slate-700"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
             </button>
             <div className="hidden md:block">
               <h2 className="font-black text-slate-900 text-sm md:text-base">{navItems.find((n) => n.id === activeTab)?.label}</h2>
@@ -1073,7 +1301,9 @@ export default function SellerDashboardPage() {
                           <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 px-3 py-1.5">Produk</p>
                           {globalSearchResults.products.map((p) => (
                             <button key={p.id} onClick={() => { setActiveTab('products'); setProductSearch(p.name); setShowGlobalResults(false); setGlobalSearch(''); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-slate-50 transition text-left cursor-pointer">
-                              <span className="w-7 h-7 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center text-xs shrink-0">📦</span>
+                              <span className="w-7 h-7 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                              </span>
                               <span className="text-xs font-bold text-slate-700 truncate">{p.name}</span>
                             </button>
                           ))}
@@ -1084,7 +1314,9 @@ export default function SellerDashboardPage() {
                           <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 px-3 py-1.5">Pesanan</p>
                           {globalSearchResults.orders.map((o) => (
                             <button key={o.id} onClick={() => { setViewingOrder(o); setShowGlobalResults(false); setGlobalSearch(''); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-slate-50 transition text-left cursor-pointer">
-                              <span className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center text-xs shrink-0">🧾</span>
+                              <span className="w-7 h-7 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M4 19V5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2z" /><path d="M14 3v5h5M8 13h8M8 17h5" /></svg>
+                              </span>
                               <span className="text-xs font-bold text-slate-700 truncate">#{o.id} — {o.buyer_name}</span>
                             </button>
                           ))}
@@ -1095,7 +1327,9 @@ export default function SellerDashboardPage() {
                           <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 px-3 py-1.5">Pelanggan</p>
                           {globalSearchResults.customers.map((c, i) => (
                             <button key={i} onClick={() => { setActiveTab('customers'); setShowGlobalResults(false); setGlobalSearch(''); }} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-slate-50 transition text-left cursor-pointer">
-                              <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs shrink-0">👤</span>
+                              <span className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M17 21v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2" /><circle cx="10" cy="7" r="4" /></svg>
+                              </span>
                               <span className="text-xs font-bold text-slate-700 truncate">{c.name}</span>
                             </button>
                           ))}
@@ -1132,7 +1366,7 @@ export default function SellerDashboardPage() {
                     </div>
                     <div className="max-h-72 overflow-y-auto">
                       {pendingOrdersList.length === 0 ? (
-                        <p className="text-center text-xs text-slate-400 font-medium py-8">Tidak ada pesanan pending 🎉</p>
+                        <p className="text-center text-xs text-slate-400 font-medium py-8">Tidak ada pesanan pending</p>
                       ) : (
                         pendingOrdersList.map((o) => (
                           <button key={o.id} onClick={() => { setViewingOrder(o); setShowNotifications(false); }} className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 transition text-left cursor-pointer border-b border-slate-50 last:border-0">
@@ -1350,7 +1584,11 @@ export default function SellerDashboardPage() {
                     <h4 className="font-black text-slate-900 text-sm">Produk Terlaris</h4>
                     <p className="text-[11px] text-slate-400 font-medium">Berdasarkan jumlah pesanan</p>
                   </div>
-                  <span className="text-2xl">🏆</span>
+                  <div className="w-10 h-10 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                      <path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 01-10 0V4z" /><path d="M17 5h3a1 1 0 011 1c0 2.5-2 4-4 4M7 5H4a1 1 0 00-1 1c0 2.5 2 4 4 4" />
+                    </svg>
+                  </div>
                 </div>
                 <div className="space-y-3">
                   {stats.topProducts.map((p, i) => (
@@ -1412,7 +1650,9 @@ export default function SellerDashboardPage() {
                   {stats.lowStockProducts.map((p) => (
                     <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-white/80 border border-red-100">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center text-xs">⚠️</div>
+                        <div className="w-8 h-8 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
+                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+                        </div>
                         <div>
                           <p className="text-xs font-bold text-slate-800">{p.name}</p>
                           <p className="text-[10px] text-slate-400 font-medium">Rp {Number(p.price).toLocaleString('id-ID')}</p>
@@ -1474,7 +1714,9 @@ export default function SellerDashboardPage() {
                 <div className="py-20 text-center text-slate-400 text-xs font-bold">Memuat data produk...</div>
               ) : filteredProducts.length === 0 ? (
                 <div className="bg-white rounded-3xl border border-dashed border-slate-200 py-16 text-center space-y-3">
-                  <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-50 flex items-center justify-center text-2xl">📦</div>
+                  <div className="w-16 h-16 mx-auto rounded-2xl bg-slate-50 flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8 text-slate-300"><path d="M20 7L12 3 4 7m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                  </div>
                   <p className="text-slate-400 text-xs font-bold">{products.length === 0 ? 'Belum ada produk. Tambahkan menu pertama Anda!' : 'Tidak ada produk yang cocok dengan pencarian.'}</p>
                 </div>
               ) : (
@@ -1483,6 +1725,8 @@ export default function SellerDashboardPage() {
                     const stock = p.stock ?? 999;
                     const isEditingStock = editingStockId === p.id;
                     const isEditingPrice = editingPriceId === p.id;
+                    const isEditingName = editingNameId === p.id;
+                    const isEditingDesc = editingDescId === p.id;
                     const isOutOfStock = stock === 0;
                     const stockLabel = isOutOfStock ? 'Stok Habis' : stock === 999 ? 'Tanpa Stok' : String(stock);
                     const stockColor = isOutOfStock
@@ -1510,20 +1754,93 @@ export default function SellerDashboardPage() {
                             <span className="bg-red-600 text-white text-[10px] font-black px-3 py-1.5 rounded-full tracking-wide uppercase shadow-lg">Stok Habis</span>
                           </div>
                         )}
+                        {/* Tombol aksi kartu — ganti gambar & hapus produk (muncul saat hover, selalu tampil di mobile) */}
+                        <div className="absolute top-3 right-3 z-10 flex items-center gap-2 opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 max-lg:opacity-100 max-lg:translate-y-0 transition-all duration-200">
+                          <button
+                            onClick={() => openImageModal(p)}
+                            title="Ganti gambar produk"
+                            className="w-9 h-9 rounded-xl bg-white/90 backdrop-blur text-slate-600 hover:text-orange-600 hover:bg-white flex items-center justify-center shadow-lg cursor-pointer"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                              <path d="M14.5 4h-5L7 7H4a2 2 0 00-2 2v9a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" />
+                            </svg>
+                          </button>
+                          <button
+                            onClick={() => setDeleteTarget(p)}
+                            title="Hapus produk"
+                            className="w-9 h-9 rounded-xl bg-white/90 backdrop-blur text-slate-600 hover:text-red-600 hover:bg-white flex items-center justify-center shadow-lg cursor-pointer"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                              <path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6h14zM10 11v6M14 11v6" />
+                            </svg>
+                          </button>
+                        </div>
 
                       </div>
 
                       {/* Content Section */}                        <div className="p-5">
-                          {/* Name */}
-                          <h4 className="font-extrabold text-slate-900 text-[15px] leading-snug mb-1.5 line-clamp-1">{p.name}</h4>
-                          {/* Description */}
-                          <p className="text-[11px] text-slate-400 font-medium leading-relaxed line-clamp-2 mb-4 min-h-[30px]">{p.description}</p>
+                          {/* Name — klik untuk edit inline */}
+                          {isEditingName ? (
+                            <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200 mb-1.5">
+                              <input
+                                type="text"
+                                value={editingNameValue}
+                                onChange={(e) => setEditingNameValue(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Enter') saveQuickName(p); if (e.key === 'Escape') setEditingNameId(null); }}
+                                autoFocus
+                                className="flex-1 min-w-0 px-2 py-1 text-xs font-extrabold text-slate-900 rounded-lg border-0 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 shadow-sm"
+                              />
+                              <button onClick={() => saveQuickName(p)} className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center cursor-pointer hover:bg-orange-600 transition shadow-sm shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12" /></svg>
+                              </button>
+                              <button onClick={() => setEditingNameId(null)} className="w-7 h-7 rounded-lg bg-slate-200 text-slate-500 flex items-center justify-center cursor-pointer hover:bg-slate-300 transition shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+                              </button>
+                            </div>
+                          ) : (
+                            <h4
+                              onClick={() => { setEditingNameId(p.id); setEditingNameValue(p.name); }}
+                              className="cursor-pointer group/name w-fit max-w-full font-extrabold text-slate-900 text-[15px] leading-snug mb-1.5 hover:text-orange-600 transition inline-flex items-center gap-1.5"
+                              title="Klik untuk edit nama menu"
+                            >
+                              <span className="truncate">{p.name}</span>
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 text-slate-300 group-hover/name:text-orange-500 transition shrink-0"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
+                            </h4>
+                          )}
+                          {/* Description — klik untuk edit inline */}
+                          {isEditingDesc ? (
+                            <div className="mb-4 space-y-1.5">
+                              <textarea
+                                rows={3}
+                                value={editingDescValue}
+                                onChange={(e) => setEditingDescValue(e.target.value)}
+                                onKeyDown={(e) => { if (e.key === 'Escape') setEditingDescId(null); }}
+                                autoFocus
+                                placeholder="Deskripsikan cita rasa produk ini..."
+                                className="w-full px-2.5 py-2 text-[11px] font-medium text-slate-600 leading-relaxed rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 resize-none"
+                              />
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button onClick={() => saveQuickDesc(p)} className="px-2.5 py-1 rounded-lg bg-orange-500 text-white text-[10px] font-black cursor-pointer hover:bg-orange-600 transition shadow-sm">Simpan</button>
+                                <button onClick={() => setEditingDescId(null)} className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-500 text-[10px] font-black cursor-pointer hover:bg-slate-300 transition">Batal</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <p
+                              onClick={() => { setEditingDescId(p.id); setEditingDescValue(p.description || ''); }}
+                              className="cursor-pointer group/desc text-[11px] text-slate-400 font-medium leading-relaxed line-clamp-2 mb-4 min-h-[30px] hover:text-slate-600 transition"
+                              title="Klik untuk edit deskripsi menu"
+                            >
+                              {p.description || 'Belum ada deskripsi — klik untuk menambahkan'}
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="inline w-3 h-3 ml-1 text-slate-300 group-hover/desc:text-orange-500 transition"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z" /></svg>
+                            </p>
+                          )}
 
                           <div className="flex items-end justify-between gap-3">
                             <div>
                               <p className="text-[9px] font-bold uppercase tracking-wider text-slate-300 mb-0.5">Harga</p>
                               {isEditingPrice ? (
                                 <div className="flex items-center gap-1.5 bg-slate-50 p-1 rounded-xl border border-slate-200">
+                                  <span className="pl-1.5 text-[10px] font-black text-slate-400 select-none">Rp</span>
                                   <input
                                     type="number"
                                     value={editingPriceValue}
@@ -1531,7 +1848,7 @@ export default function SellerDashboardPage() {
                                     onKeyDown={(e) => { if (e.key === 'Enter') saveQuickPrice(p); if (e.key === 'Escape') setEditingPriceId(null); }}
                                     autoFocus
                                     min="0"
-                                    className="w-16 px-1.5 py-1 text-xs font-black text-center rounded-lg border-0 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 shadow-sm"
+                                    className="w-20 px-1 py-1 text-xs font-black text-right rounded-lg border-0 bg-white focus:outline-none focus:ring-2 focus:ring-orange-400 shadow-sm"
                                   />
                                   <button onClick={() => saveQuickPrice(p)} className="w-7 h-7 rounded-lg bg-orange-500 text-white flex items-center justify-center cursor-pointer hover:bg-orange-600 transition shadow-sm">
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12"/></svg>
@@ -1543,11 +1860,11 @@ export default function SellerDashboardPage() {
                               ) : (
                                 <button
                                   onClick={() => { setEditingPriceId(p.id); setEditingPriceValue(String(p.price)); }}
-                                  className="cursor-pointer group/price"
+                                  className="cursor-pointer group/price inline-flex items-center gap-1.5 -ml-1.5 pr-2 py-1 -my-1 rounded-xl hover:bg-orange-50 transition-colors"
                                   title="Klik untuk edit harga"
                                 >
                                   <p className="font-black text-orange-500 text-lg leading-none group-hover/price:text-orange-600 transition">Rp {Number(p.price).toLocaleString('id-ID')}</p>
-                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 text-slate-400 group-hover/price:text-orange-500 transition"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 text-slate-300 group-hover/price:text-orange-500 transition shrink-0"><path d="M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>
                                 </button>
                               )}
                             </div>
@@ -1607,9 +1924,9 @@ export default function SellerDashboardPage() {
                   <input type="text" value={orderSearch} onChange={(e) => setOrderSearch(e.target.value)} placeholder="Cari nama, telepon, atau ID pesanan..." className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
                 </div>
                 <div className="flex items-center gap-2">
-                  <button onClick={exportOrdersCsv} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition cursor-pointer whitespace-nowrap">
+                  <button onClick={exportOrdersExcel} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition cursor-pointer whitespace-nowrap">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                    Ekspor CSV
+                    Ekspor Excel
                   </button>
                   <button onClick={fetchOrders} title="Muat ulang" className="w-9 h-9 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-orange-600 hover:border-orange-200 transition cursor-pointer">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" /></svg>
@@ -1683,7 +2000,15 @@ export default function SellerDashboardPage() {
                               className="rounded cursor-pointer"
                             />
                           </th>
-                          <th className="px-6 py-3.5">ID</th><th className="px-6 py-3.5">Pemesan</th><th className="px-6 py-3.5">Kontak</th><th className="px-6 py-3.5">Bayar</th><th className="px-6 py-3.5">Total</th><th className="px-6 py-3.5">Tanggal</th><th className="px-6 py-3.5">Status</th><th className="px-6 py-3.5"></th>
+                          <th className="px-6 py-3.5">ID</th>
+                          <th className="px-6 py-3.5">Pemesan</th>
+                          <th className="px-6 py-3.5">Kontak</th>
+                          <th className="px-6 py-3.5">Alamat</th>
+                          <th className="px-6 py-3.5">Bayar</th>
+                          <th className="px-6 py-3.5">Total</th>
+                          <th className="px-6 py-3.5">Tanggal</th>
+                          <th className="px-6 py-3.5">Status</th>
+                          <th className="px-6 py-3.5"></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1695,6 +2020,7 @@ export default function SellerDashboardPage() {
                             <td className="px-6 py-4 font-black text-slate-900">#{o.id}</td>
                             <td className="px-6 py-4 font-bold text-slate-700">{o.buyer_name}</td>
                             <td className="px-6 py-4 text-slate-500 font-medium">{o.phone}</td>
+                            <td className="px-6 py-4 text-slate-500 font-medium max-w-[220px]"><span className="block truncate" title={o.address || '-'}>{o.address || '-'}</span></td>
                             <td className="px-6 py-4">
                               <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
                                 {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
@@ -1721,7 +2047,7 @@ export default function SellerDashboardPage() {
                             </td>
                           </tr>
                         ))}
-                        {filteredOrders.length === 0 && (<tr><td colSpan={9} className="px-6 py-16 text-center text-slate-400 font-medium">Tidak ada pesanan yang cocok.</td></tr>)}
+                        {filteredOrders.length === 0 && (<tr><td colSpan={10} className="px-6 py-16 text-center text-slate-400 font-medium">Tidak ada pesanan yang cocok.</td></tr>)}
                       </tbody>
                     </table>
                   </div>
@@ -1734,9 +2060,9 @@ export default function SellerDashboardPage() {
           {activeTab === 'customers' && (
             <div className="space-y-6">
               <div className="flex justify-end">
-                <button onClick={exportCustomersCsv} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition cursor-pointer">
+                <button onClick={exportCustomersExcel} className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition cursor-pointer">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>
-                  Ekspor CSV
+                  Ekspor Excel
                 </button>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1873,16 +2199,60 @@ export default function SellerDashboardPage() {
               </div>
 
               <div>
-                <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Label Badge (opsional)</label>
-                <input type="text" value={productForm.badge} onChange={(e) => setProductForm({ ...productForm, badge: e.target.value })} placeholder="Contoh: Best Seller 🔥" className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
-              </div>
+                <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Foto Produk</label>
+                {/* Preview gambar */}
+                <div className="h-40 rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 flex items-center justify-center mb-3">
+                  {productForm.image ? (
+                    <img src={productForm.image} alt="Preview foto produk" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="text-center space-y-1.5">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8 text-slate-300 mx-auto">
+                        <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" />
+                      </svg>
+                      <p className="text-[10px] font-bold text-slate-300">Belum ada foto</p>
+                    </div>
+                  )}
+                </div>
 
-              <div>
-                <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">URL Gambar Produk</label>
+                {/* Upload dari perangkat */}
+                <label className="block cursor-pointer mb-3">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingFormImage}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) uploadFormProductImage(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  <div className={`border-2 border-dashed rounded-2xl py-4 flex flex-col items-center justify-center gap-1 text-center transition ${uploadingFormImage ? 'border-orange-200 bg-orange-50' : 'border-slate-200 hover:border-orange-300 hover:bg-orange-50/50'}`}>
+                    {uploadingFormImage ? (
+                      <>
+                        <span className="w-5 h-5 border-2 border-orange-200 border-t-orange-500 rounded-full animate-spin"></span>
+                        <p className="text-xs font-black text-orange-600">Mengunggah gambar...</p>
+                      </>
+                    ) : (
+                      <>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-slate-400">
+                          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                        </svg>
+                        <p className="text-xs font-black text-slate-700">Klik untuk pilih gambar dari perangkat</p>
+                        <p className="text-[10px] font-medium text-slate-400">JPG, PNG, atau WebP — maksimal 5MB</p>
+                      </>
+                    )}
+                  </div>
+                </label>
+
+                <div className="flex items-center gap-3 mb-3">
+                  <span className="flex-1 h-px bg-slate-100"></span>
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">atau</span>
+                  <span className="flex-1 h-px bg-slate-100"></span>
+                </div>
+
+                {/* Tempel URL */}
                 <input type="text" value={productForm.image} onChange={(e) => setProductForm({ ...productForm, image: e.target.value })} placeholder="https://..." className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500" />
-                {productForm.image && (
-                  <img src={productForm.image} alt="Preview" className="mt-3 w-full h-32 object-cover rounded-2xl border border-slate-100" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                )}
               </div>
 
               <div>
@@ -1896,6 +2266,91 @@ export default function SellerDashboardPage() {
               <button onClick={saveProduct} disabled={savingProduct} className="flex-1 py-3.5 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black transition shadow-md shadow-orange-500/20 disabled:opacity-50 cursor-pointer">
                 {savingProduct ? 'Menyimpan...' : editingProduct ? 'Simpan Perubahan' : 'Tambahkan Produk'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============= MODAL: GANTI GAMBAR PRODUK ============= */}
+      {imageTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl">
+            <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
+              <div className="min-w-0">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Ganti Gambar</p>
+                <h3 className="font-black text-slate-900 text-sm truncate">{imageTarget.name}</h3>
+              </div>
+              <button onClick={() => setImageTarget(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">✕</button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              {/* Preview gambar */}
+              <div className="h-40 rounded-2xl overflow-hidden bg-slate-50 border border-slate-100 flex items-center justify-center">
+                {imageUrlInput ? (
+                  <img src={imageUrlInput} alt="Preview gambar produk" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="text-center space-y-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8 text-slate-300 mx-auto">
+                      <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="M21 15l-5-5L5 21" />
+                    </svg>
+                    <p className="text-[10px] font-bold text-slate-300">Belum ada gambar</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Upload dari perangkat */}
+              <label className="block cursor-pointer">
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={uploadingImage}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) uploadProductImage(file);
+                    e.target.value = '';
+                  }}
+                />
+                <div className={`border-2 border-dashed rounded-2xl py-5 flex flex-col items-center justify-center gap-1.5 text-center transition ${uploadingImage ? 'border-orange-200 bg-orange-50' : 'border-slate-200 hover:border-orange-300 hover:bg-orange-50/50'}`}>
+                  {uploadingImage ? (
+                    <>
+                      <span className="w-5 h-5 border-2 border-orange-200 border-t-orange-500 rounded-full animate-spin"></span>
+                      <p className="text-xs font-black text-orange-600">Mengunggah gambar...</p>
+                    </>
+                  ) : (
+                    <>
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-slate-400">
+                        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                      </svg>
+                      <p className="text-xs font-black text-slate-700">Klik untuk pilih gambar dari perangkat</p>
+                      <p className="text-[10px] font-medium text-slate-400">JPG, PNG, atau WebP — maksimal 5MB</p>
+                    </>
+                  )}
+                </div>
+              </label>
+
+              <div className="flex items-center gap-3">
+                <span className="flex-1 h-px bg-slate-100"></span>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">atau</span>
+                <span className="flex-1 h-px bg-slate-100"></span>
+              </div>
+
+              {/* Tempel URL */}
+              <div>
+                <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">URL Gambar</label>
+                <input
+                  type="text"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+            </div>
+
+            <div className="p-6 pt-2 flex gap-3 border-t border-slate-100">
+              <button onClick={() => setImageTarget(null)} className="flex-1 py-3.5 rounded-2xl border border-slate-200 text-slate-600 text-xs font-black hover:bg-slate-50 transition cursor-pointer">Batal</button>
+              <button onClick={saveProductImage} className="flex-1 py-3.5 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black transition shadow-md shadow-orange-500/20 cursor-pointer">Simpan Gambar</button>
             </div>
           </div>
         </div>

@@ -149,7 +149,7 @@ export default function CheckoutPage() {
     return message;
   };
 
-  const adminPhone = '6288211533529';
+  const adminPhone = '6281314527940';
   const waMessage = encodeURIComponent(generateWhatsAppMessage());
   const waUrl = `https://wa.me/${adminPhone}?text=${waMessage}`;
 
@@ -499,7 +499,7 @@ export default function CheckoutPage() {
                   onClick={() => setShowAddMenu(!showAddMenu)}
                   className="text-xs font-black bg-orange-50 text-orange-600 hover:bg-orange-100 px-3.5 py-2 rounded-xl transition cursor-pointer"
                 >
-                  {showAddMenu ? '✕ Tutup Menu' : '+ Tambahkan Pesanan'}
+                  {showAddMenu ? 'Tutup Menu' : '+ Tambahkan Pesanan'}
                 </button>
               </div>
 
