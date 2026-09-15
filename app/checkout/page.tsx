@@ -149,7 +149,7 @@ export default function CheckoutPage() {
     return message;
   };
 
-  const adminPhone = '6281314527940';
+  const adminPhone = '6288211533529'; // 088211533529 (format internasional utk wa.me)
   const waMessage = encodeURIComponent(generateWhatsAppMessage());
   const waUrl = `https://wa.me/${adminPhone}?text=${waMessage}`;
 
