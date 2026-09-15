@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
+import { showLocalNotification } from '@/Lib/notification-client';
 
 
 interface Product {
@@ -158,6 +159,13 @@ export default function Home() {
               createdAt: new Date().toISOString(),
             });
             localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+            // 🔔 Fallback: tampilkan notifikasi sistem via SW saat halaman terbuka
+            // (push server utama yang muncul walau app tertutup tetap jalan)
+            showLocalNotification(
+              `Pesanan #ORD-${o.id} ${statusText}!`,
+              'Buka untuk melihat detail pesanan kamu.',
+              `/orders?orderId=${o.id}`
+            );
           }
         }
       });

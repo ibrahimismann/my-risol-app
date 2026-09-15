@@ -253,6 +253,21 @@ export default function CheckoutPage() {
       }).catch(() => {});
     }
 
+    // 🔔 Push notification ke HP pembeli: pesanan berhasil dibuat (COD)
+    if (userData.phone) {
+      fetch('/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userKey: userData.phone,
+          title: `Pesanan #ORD-${insertedId} berhasil dibuat!`,
+          body: 'Pesanan kamu menunggu konfirmasi admin. Kami kabari lagi begitu diproses ya!',
+          url: `/orders?orderId=${insertedId}`,
+          tag: `order-${insertedId}-Pending`,
+        }),
+      }).catch(() => {});
+    }
+
     const directUrl = getDirectWhatsAppUrl();
 
     if (isMobileDevice()) {
@@ -383,6 +398,22 @@ export default function CheckoutPage() {
             paymentMethod: 'QRIS',
             address: pendingData.address,
             items: pendingData.items,
+          }),
+        }).catch(() => {});
+      }
+
+      // 🔔 Push notification ke HP pembeli: QRIS terverifikasi
+      const buyerPhone = userData.phone || pendingData.phone || '';
+      if (buyerPhone) {
+        fetch('/api/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userKey: buyerPhone,
+            title: `Pembayaran QRIS #ORD-${data.id} terverifikasi!`,
+            body: 'Pesanan kamu langsung diproses oleh dapur kami. Pantau statusnya di sini ya!',
+            url: `/orders?orderId=${data.id}`,
+            tag: `order-${data.id}-Diproses`,
           }),
         }).catch(() => {});
       }

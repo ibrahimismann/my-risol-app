@@ -517,6 +517,35 @@ export default function SellerDashboardPage() {
     }).catch(() => {});
   };
 
+  // Helper: kirim PUSH notification ke layar HP pembeli (fire & forget).
+  // Muncul walau aplikasi tidak sedang dibuka (lock screen Android,
+  // iPhone via Add to Home Screen). userKey = nomor HP pembeli.
+  const sendOrderPush = (order: { phone?: string; id: number }, newStatus: string) => {
+    if (!order.phone) return;
+    const statusText =
+      newStatus === 'Diproses'
+        ? 'sedang diproses'
+        : newStatus === 'Diantar'
+        ? 'sedang diantar'
+        : newStatus === 'Selesai'
+        ? 'telah selesai dan siap dinikmati'
+        : newStatus;
+    fetch('/api/push/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userKey: order.phone,
+        title: `Pesanan #ORD-${order.id} ${statusText}!`,
+        body:
+          newStatus === 'Selesai'
+            ? 'Pesanan kamu telah selesai. Terima kasih sudah memesan di RisolPro Store!'
+            : 'Buka aplikasi untuk melihat detail pesanan kamu.',
+        url: `/orders?orderId=${order.id}`,
+        tag: `order-${order.id}-${newStatus}`,
+      }),
+    }).catch(() => {});
+  };
+
   // Kurangi stok produk secara real-time setiap kali pesanan diproses / diselesaikan.
   // Status stok di tabel products akan ikut turun, dan jika stok habis (0) maka
   // status produk otomatis berubah jadi "Habis" (is_active = false).
@@ -682,6 +711,11 @@ export default function SellerDashboardPage() {
       if (newStatus === 'Selesai' && updatedOrder) {
         sendOrderReadyEmail(updatedOrder);
       }
+
+      // 🔔 Kirim push notification ke HP pembeli untuk SEMUA perubahan status
+      if (updatedOrder) {
+        sendOrderPush(updatedOrder, newStatus);
+      }
     }
 
     setUpdatingOrderId(null);
@@ -721,6 +755,11 @@ export default function SellerDashboardPage() {
           if (order) sendOrderReadyEmail(order);
         });
       }
+      // 🔔 Push notification ke HP pembeli untuk setiap pesanan terpilih
+      selectedOrderIds.forEach((orderId) => {
+        const order = orders.find((o) => o.id === orderId);
+        if (order) sendOrderPush(order, newStatus);
+      });
       setSelectedOrderIds([]);
     }
     setBulkUpdating(false);

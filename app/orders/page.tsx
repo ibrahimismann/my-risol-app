@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
+import { showLocalNotification } from '@/Lib/notification-client';
 
 interface Order {
   id: number;
@@ -145,6 +146,12 @@ function OrdersContent() {
               createdAt: new Date().toISOString(),
             });
             localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+            // 🔔 Fallback: notifikasi sistem saat halaman orders terbuka
+            showLocalNotification(
+              `Pesanan #ORD-${o.id} ${statusText}!`,
+              'Buka untuk melihat detail pesanan kamu.',
+              `/orders?orderId=${o.id}`
+            );
           }
         }
       });

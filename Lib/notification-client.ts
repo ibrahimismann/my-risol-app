@@ -1,0 +1,162 @@
+'use client';
+
+// ============================================================
+// Client-side helper untuk Web Push:
+// - registrasi service worker (/sw.js)
+// - subscribe / unsubscribe user (izin notifikasi HP)
+// - simpan subscription ke Supabase (tabel push_subscriptions)
+// - fallback notifikasi lokal saat aplikasi sedang terbuka
+// ============================================================
+
+export function isPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  );
+}
+
+export function getNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
+
+// Konversi kunci publik VAPID (base64url) ke Uint8Array yang diminta
+// oleh PushManager.subscribe.
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const output = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+  return output;
+}
+
+async function getVapidPublicKey(): Promise<string> {
+  const res = await fetch('/api/push/public-key');
+  if (!res.ok) return '';
+  const data = await res.json();
+  return data.publicKey || '';
+}
+
+async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (!isPushSupported()) return null;
+  try {
+    return await navigator.serviceWorker.register('/sw.js');
+  } catch {
+    return null;
+  }
+}
+
+// Aktifkan notifikasi: minta izin -> subscribe -> simpan ke Supabase.
+// userKey = identitas unik user di app ini (kita pakai nomor HP,
+// konsisten dengan notifications_<phone> yang sudah ada).
+export async function subscribeToPush(
+  userKey: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    if (!isPushSupported()) {
+      return { ok: false, error: 'Browser ini tidak mendukung push notification' };
+    }
+    if (!('Notification' in window)) {
+      return { ok: false, error: 'Browser ini tidak mendukung notifikasi' };
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      return { ok: false, error: 'Izin notifikasi tidak diberikan' };
+    }
+
+    const publicKey = await getVapidPublicKey();
+    if (!publicKey) {
+      return { ok: false, error: 'Push belum dikonfigurasi di server (VAPID keys)' };
+    }
+
+    const registration = await getRegistration();
+    if (!registration) {
+      return { ok: false, error: 'Gagal mendaftarkan service worker' };
+    }
+    await navigator.serviceWorker.ready;
+
+    const existing = await registration.pushManager.getSubscription();
+    const subscription =
+      existing ||
+      (await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource,
+      }));
+
+    const res = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userKey, subscription }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return { ok: false, error: data.error || 'Gagal menyimpan langganan notifikasi' };
+    }
+    return { ok: true };
+  } catch (err: unknown) {
+    const message =
+      err instanceof Error ? err.message : 'Gagal mengaktifkan notifikasi';
+    return { ok: false, error: message };
+  }
+}
+
+// Matikan notifikasi: hapus subscription di browser + di Supabase.
+export async function unsubscribeFromPush(userKey: string): Promise<boolean> {
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const sub = await registration?.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe().catch(() => {});
+    await fetch('/api/push/subscribe', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userKey }),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Cek apakah browser ini sudah ter-subscribe push.
+export async function isPushSubscribed(): Promise<boolean> {
+  if (!isPushSupported()) return false;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const sub = await registration?.pushManager.getSubscription();
+    return Boolean(sub);
+  } catch {
+    return false;
+  }
+}
+
+// Fallback: tampilkan notifikasi langsung dari halaman yang sedang terbuka
+// (dipakai saat polling mendeteksi perubahan status pesanan).
+export function showLocalNotification(title: string, body: string, url = '/orders') {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  const options: NotificationOptions = {
+    body,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: `risolpro-local-${Date.now()}`,
+    data: { url },
+  };
+  try {
+    navigator.serviceWorker?.ready
+      .then((reg) => reg.showNotification(title, options))
+      .catch(() => {
+        new Notification(title, options);
+      });
+  } catch {
+    try {
+      new Notification(title, options);
+    } catch {
+      // diabaikan — notifikasi tidak kritikal
+    }
+  }
+}

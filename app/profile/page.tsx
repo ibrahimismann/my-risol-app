@@ -2,6 +2,144 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import {
+  isPushSupported,
+  isPushSubscribed,
+  subscribeToPush,
+  unsubscribeFromPush,
+  getNotificationPermission,
+} from '@/Lib/notification-client';
+
+// ============================================================
+// Kartu pengaturan Notifikasi HP (Web Push) di halaman profil.
+// User bisa mengaktifkan / mematikan notifikasi pesanan yang
+// muncul di layar HP (lock screen), walau aplikasi tidak dibuka.
+// ============================================================
+function NotificationSettingsCard() {
+  const [mounted, setMounted] = useState(false);
+  const [supported, setSupported] = useState(true);
+  const [subscribed, setSubscribed] = useState(false);
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    setSupported(isPushSupported());
+    setPermission(getNotificationPermission());
+    isPushSubscribed().then(setSubscribed);
+  }, []);
+
+  const handleToggle = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const session = localStorage.getItem('user_session');
+      const parsed = session ? JSON.parse(session) : null;
+      const userKey = parsed?.phone || '';
+
+      if (subscribed) {
+        const ok = await unsubscribeFromPush(userKey);
+        setSubscribed(false);
+        setFeedback(
+          ok
+            ? { type: 'ok', text: 'Notifikasi HP dimatikan.' }
+            : { type: 'err', text: 'Gagal mematikan notifikasi, coba lagi.' }
+        );
+      } else {
+        if (!userKey) {
+          setFeedback({ type: 'err', text: 'Data sesi tidak ditemukan — coba keluar dan masuk kembali.' });
+          return;
+        }
+        const result = await subscribeToPush(userKey);
+        if (result.ok) {
+          setSubscribed(true);
+          setPermission(getNotificationPermission());
+          setFeedback({ type: 'ok', text: 'Notifikasi HP aktif! Coba cek layar HP kamu nanti.' });
+        } else {
+          setFeedback({ type: 'err', text: result.error || 'Gagal mengaktifkan notifikasi.' });
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!mounted) return null;
+
+  return (
+    <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm mt-5 sm:mt-6">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-orange-50 flex items-center justify-center shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-orange-600">
+              <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 01-3.46 0" />
+            </svg>
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-black text-slate-900">Notifikasi HP</h3>
+            <p className="text-xs text-slate-500 font-medium mt-0.5 leading-relaxed">
+              Muncul langsung di layar HP saat status pesanan berubah — walau aplikasi sedang tidak dibuka.
+            </p>
+          </div>
+        </div>
+
+        {supported ? (
+          <button
+            onClick={handleToggle}
+            disabled={busy}
+            className={`relative shrink-0 w-12 h-7 rounded-full transition cursor-pointer disabled:opacity-50 ${
+              subscribed ? 'bg-orange-600' : 'bg-slate-300'
+            }`}
+            aria-label={subscribed ? 'Matikan notifikasi' : 'Aktifkan notifikasi'}
+          >
+            <span
+              className={`absolute top-1 left-1 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                subscribed ? 'translate-x-5' : ''
+              }`}
+            />
+          </button>
+        ) : (
+          <span className="text-[10px] font-bold text-slate-400 shrink-0">Tidak didukung</span>
+        )}
+      </div>
+
+      {supported && !subscribed && permission === 'denied' && (
+        <div className="mt-4 p-3 bg-red-50 border border-red-100 rounded-xl">
+          <p className="text-[11px] text-red-700 font-bold leading-relaxed">
+            Izin notifikasi diblokir. Buka pengaturan situs di browser HP (ikon gembok di address bar) → Notifikasi → Izinkan, lalu coba lagi.
+          </p>
+        </div>
+      )}
+
+      {supported && !subscribed && permission !== 'denied' && (
+        <p className="mt-3 text-[10px] text-slate-400 font-medium">
+          Aktifkan untuk menerima pemberitahuan otomatis saat pesanan dikonfirmasi, diproses, dan diantar.
+        </p>
+      )}
+
+      {feedback && (
+        <div
+          className={`mt-3 text-[11px] font-bold rounded-xl px-3 py-2 ${
+            feedback.type === 'ok'
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'bg-red-50 text-red-700'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      {!supported && (
+        <p className="mt-3 text-[10px] text-slate-400 font-medium leading-relaxed">
+          Browser ini belum mendukung push notification. Gunakan Chrome (Android) atau tambahkan aplikasi ini ke Home Screen via Safari di iPhone (Share → Add to Home Screen), lalu buka lagi.
+        </p>
+      )}
+    </div>
+  );
+}
 
 export default function ProfilePage() {
   const [name, setName] = useState('Pengguna RisolPro');
@@ -135,6 +273,9 @@ export default function ProfilePage() {
             </div>
           </form>
         </div>
+
+      {/* 🔔 Pengaturan Notifikasi HP (Web Push) */}
+      <NotificationSettingsCard />
       </main>
 
       <footer className="py-6 text-center text-slate-400 text-xs bg-white border-t border-slate-100">
