@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Resend } from 'resend';
-
-const resend = new Resend(process.env.RESEND_API_KEY);
+import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,10 +12,9 @@ export async function POST(req: NextRequest) {
     const paymentLabel = (paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD (Bayar di Tempat)';
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
-    const { data, error } = await resend.emails.send({
-      from: `RisolPro Store <${process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
-      to: [email],
-      subject: `Pesanan #ORD-${orderId} Siap Di Antar!`,
+    await sendGmail({
+      to: email,
+      subject: `Pesanan #ORD-${orderId} Siap Diantarkan`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -38,10 +35,10 @@ export async function POST(req: NextRequest) {
                         <span style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:1px;">RP</span>
                       </div>
                       <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:900;letter-spacing:-0.5px;">
-                        Pesanan Siap Di Antar!
+                        Pesanan Anda Siap Diantarkan
                       </h1>
                       <p style="margin:8px 0 0;color:rgba(255,255,255,0.85);font-size:14px;font-weight:500;">
-                        Risoles favoritmu sudah selesai disiapkan
+                        Pesanan telah selesai disiapkan oleh tim kami
                       </p>
                     </td>
                   </tr>
@@ -50,10 +47,10 @@ export async function POST(req: NextRequest) {
                   <tr>
                     <td style="padding:36px 32px;">
                       <p style="margin:0 0 20px;color:#475569;font-size:14px;line-height:1.7;">
-                        Halo <strong style="color:#1e293b;">${name}</strong>,
+                        Kepada Yth. <strong style="color:#1e293b;">${name}</strong>,
                       </p>
                       <p style="margin:0 0 24px;color:#475569;font-size:14px;line-height:1.7;">
-                        Kabar baik nih! Pesanan kamu sudah <strong style="color:#16a34a;">selesai disiapkan</strong> dan <strong style="color:#16a34a;">siap untuk di antarkan</strong> ke alamat kamu.
+        Kami informasikan bahwa pesanan Anda telah <strong style="color:#16a34a;">selesai disiapkan</strong> dan <strong style="color:#16a34a;">siap diantarkan</strong> ke alamat Anda.
                       </p>
 
                       <!-- Order Info Card -->
@@ -102,8 +99,8 @@ export async function POST(req: NextRequest) {
                                 <td style="padding-left:10px;">
                                   <p style="margin:0;color:#92400e;font-size:12px;font-weight:700;line-height:1.6;">
                                     ${paymentMethod && paymentMethod.toUpperCase().includes('QRIS')
-                                      ? 'Pembayaran QRIS kamu sudah terverifikasi. Silakan siapkan uang pas untuk ongkir jika ada.'
-                                      : 'Siapkan uang sesuai total pembayaran untuk COD (bayar di tempat) saat pesanan tiba.'
+                                      ? 'Pembayaran QRIS Anda telah terverifikasi. Mohon menyiapkan uang pas untuk biaya pengiriman apabila dikenakan.'
+                                      : 'Mohon menyiapkan uang sesuai total pembayaran untuk COD (bayar di tempat) saat pesanan tiba.'
                                     }
                                   </p>
                                 </td>
@@ -147,14 +144,8 @@ export async function POST(req: NextRequest) {
       `,
     });
 
-    if (error) {
-      console.error('Resend error:', error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true });
   } catch (err: any) {
-    console.error('Send order-ready email error:', err);
-    return NextResponse.json({ error: err.message || 'Failed to send email' }, { status: 500 });
+    return emailErrorResponse(err);
   }
 }

@@ -236,6 +236,23 @@ export default function CheckoutPage() {
       localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
     }
 
+    // 📧 Email konfirmasi "Pesanan Diterima" langsung ke inbox email pembeli
+    if (userData.email) {
+      fetch('/api/send-order-confirmation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: userData.name,
+          email: userData.email,
+          orderId: insertedId,
+          totalPrice: totalPayment,
+          paymentMethod: 'COD',
+          address: userData.address,
+          items: cart.map((item) => ({ name: item.name, quantity: item.quantity, price: item.price })),
+        }),
+      }).catch(() => {});
+    }
+
     const directUrl = getDirectWhatsAppUrl();
 
     if (isMobileDevice()) {
@@ -289,6 +306,7 @@ export default function CheckoutPage() {
     const pendingData = {
       tempOrderId,
       buyer_name: userData.name || '-',
+      buyer_email: userData.email || '',
       phone: userData.phone || '-',
       address: userData.address || '-',
       payment_method: 'QRIS',
@@ -349,6 +367,24 @@ export default function CheckoutPage() {
           createdAt: new Date().toISOString(),
         });
         localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+      }
+
+      // 📧 Email konfirmasi "Pesanan Diterima" ke inbox email pembeli (QRIS terverifikasi)
+      const buyerEmail = userData.email || pendingData.buyer_email || '';
+      if (buyerEmail) {
+        fetch('/api/send-order-confirmation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: pendingData.buyer_name,
+            email: buyerEmail,
+            orderId: data.id,
+            totalPrice: pendingData.total_price,
+            paymentMethod: 'QRIS',
+            address: pendingData.address,
+            items: pendingData.items,
+          }),
+        }).catch(() => {});
       }
 
       setLastOrder(buildReceiptData(data.id, 'QRIS', 'Lunas — Terverifikasi Admin'));

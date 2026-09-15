@@ -117,6 +117,6 @@ export function formatShippingCost(cost: number): string {
 export const SHIPPING_OPTIONS = {
   PICKUP: 'pickup',
   DELIVERY: 'delivery',
-} as const;
+} as const; 
 
 export type ShippingOption = typeof SHIPPING_OPTIONS[keyof typeof SHIPPING_OPTIONS];

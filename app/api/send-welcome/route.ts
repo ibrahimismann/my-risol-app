@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Resend } from 'resend';
-
-const resend = new Resend(process.env.RESEND_API_KEY);
+import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,10 +9,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Name and email are required' }, { status: 400 });
     }
 
-    const { data, error } = await resend.emails.send({
-      from: `RisolPro Store <${process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev'}>`,
-      to: [email],
-      subject: `Selamat Datang di RisolPro, ${name}!`,
+    await sendGmail({
+      to: email,
+      subject: `Selamat Datang di RisolPro Store, ${name}`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -38,7 +35,7 @@ export async function POST(req: NextRequest) {
                         Selamat Datang, ${name}!
                       </h1>
                       <p style="margin:8px 0 0;color:rgba(255,255,255,0.85);font-size:14px;font-weight:500;">
-                        Kamu resmi jadi bagian dari keluarga RisolPro
+                        Anda kini resmi tergabung sebagai pelanggan RisolPro
                       </p>
                     </td>
                   </tr>
@@ -47,10 +44,10 @@ export async function POST(req: NextRequest) {
                   <tr>
                     <td style="padding:36px 32px;">
                       <p style="margin:0 0 20px;color:#475569;font-size:14px;line-height:1.7;">
-                        Halo <strong style="color:#1e293b;">${name}</strong>,
+                        Kepada Yth. <strong style="color:#1e293b;">${name}</strong>,
                       </p>
                       <p style="margin:0 0 20px;color:#475569;font-size:14px;line-height:1.7;">
-                        Terima kasih telah bergabung dengan <strong style="color:#ea580c;">RisolPro Store</strong>! Akun kamu sudah aktif dan siap digunakan.
+                        Terima kasih telah bergabung dengan <strong style="color:#ea580c;">RisolPro Store</strong>. Akun Anda telah aktif dan siap digunakan.
                       </p>
 
                       <!-- Feature Cards -->
@@ -66,7 +63,7 @@ export async function POST(req: NextRequest) {
                                 </td>
                                 <td style="padding-left:14px;">
                                   <p style="margin:0;color:#1e293b;font-size:13px;font-weight:800;">Mulai Berbelanja</p>
-                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Jelajahi 10+ varian risoles premium kami dan tambahkan ke keranjang.</p>
+                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Silakan jelajahi lebih dari 10 varian risoles premium kami dan tambahkan ke keranjang belanja Anda.</p>
                                 </td>
                               </tr>
                             </table>
@@ -84,7 +81,7 @@ export async function POST(req: NextRequest) {
                                 </td>
                                 <td style="padding-left:14px;">
                                   <p style="margin:0;color:#1e293b;font-size:13px;font-weight:800;">Pesan & Lacak</p>
-                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Pilih metode bayar COD atau QRIS, lalu pantau status pesananmu.</p>
+                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Pilih metode pembayaran COD atau QRIS, kemudian pantau status pesanan Anda secara berkala.</p>
                                 </td>
                               </tr>
                             </table>
@@ -102,7 +99,7 @@ export async function POST(req: NextRequest) {
                                 </td>
                                 <td style="padding-left:14px;">
                                   <p style="margin:0;color:#1e293b;font-size:13px;font-weight:800;">Frozen Food Premium</p>
-                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Semua produk dikemas higienis dalam kondisi beku, tahan lama, siap goreng kapan saja.</p>
+                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Seluruh produk dikemas secara higienis dalam kondisi beku, tahan lama, dan siap digoreng kapan saja.</p>
                                 </td>
                               </tr>
                             </table>
@@ -115,7 +112,7 @@ export async function POST(req: NextRequest) {
                         <tr>
                           <td align="center">
                             <a href="${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}" style="display:inline-block;background:linear-gradient(135deg,#ea580c,#f59e0b);color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;padding:14px 36px;border-radius:16px;letter-spacing:0.5px;">
-                              Belanja Sekarang &rarr;
+                              Mulai Berbelanja &rarr;
                             </a>
                           </td>
                         </tr>
@@ -144,14 +141,8 @@ export async function POST(req: NextRequest) {
       `,
     });
 
-    if (error) {
-      console.error('Resend error:', error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true });
   } catch (err: any) {
-    console.error('Send welcome email error:', err);
-    return NextResponse.json({ error: err.message || 'Failed to send email' }, { status: 500 });
+    return emailErrorResponse(err);
   }
 }
