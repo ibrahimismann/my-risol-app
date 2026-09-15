@@ -131,7 +131,7 @@ export default function AuthPage() {
           body: JSON.stringify({ name, email }),
         }).catch(() => {});
 
-        setSuccessMsg('Registrasi berhasil. Email selamat datang telah dikirimkan ke ' + email + ' — mohon periksa folder Inbox maupun Spam. Nama dan email telah terisi secara otomatis; silakan masukkan kata sandi Anda untuk melanjutkan.');
+        setSuccessMsg('Registrasi berhasil! Nama dan email sudah otomatis terisi, tinggal masukkan password Anda untuk masuk.');
         setIsLogin(true);
         // 🔑 Nama & email SENGAJA TIDAK dikosongkan di sini, supaya otomatis
         // terisi di form login sesuai data yang baru saja diisi user.
