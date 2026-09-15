@@ -25,6 +25,22 @@ export const mailFrom =
 
 let transporter: Transporter | null = null;
 
+// Diagnostic helper: which transport mode is active right now. Exposed via
+// /api/email-status so we can verify SMTP config on Vercel without secrets.
+export function getTransportInfo(): {
+  mode: 'brevo' | 'gmail' | 'none';
+  host: string;
+  from: string;
+} {
+  if (brevoUser && brevoPass) {
+    return { mode: 'brevo', host: SMTP_HOST, from: mailFrom };
+  }
+  if (gmailUser && gmailPass) {
+    return { mode: 'gmail', host: 'smtp.gmail.com', from: mailFrom };
+  }
+  return { mode: 'none', host: '-', from: mailFrom };
+}
+
 function getTransporter(): Transporter {
   if (!transporter) {
     if (brevoUser && brevoPass) {
@@ -40,6 +56,9 @@ function getTransporter(): Transporter {
         port: 465,
         secure: true,
         auth: { user: gmailUser, pass: gmailPass },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
       });
     } else {
       throw new Error(

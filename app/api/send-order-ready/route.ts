@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
 
+// SMTP handshake + Gmail relay can take a while on cold starts.
+export const maxDuration = 30;
+
 export async function POST(req: NextRequest) {
   try {
     const { name, email, orderId, totalPrice, paymentMethod, address } = await req.json();

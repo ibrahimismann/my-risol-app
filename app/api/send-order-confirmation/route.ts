@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
 
+// SMTP handshake + Gmail relay can take a while on cold starts.
+export const maxDuration = 30;
+
 // Email konfirmasi "Pesanan Diterima" — dikirim otomatis ke email pembeli
 // setiap kali pesanan baru berhasil dibuat (COD) atau QRIS terverifikasi.
 
