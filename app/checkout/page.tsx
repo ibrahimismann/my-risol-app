@@ -5,11 +5,14 @@ import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 type ShippingOption = 'pickup' | 'delivery' | null;
 
+// 🛒 Menu tambahan di checkout. ID & gambar mengikuti produk fallback di
+// halaman utama — dan saat runtime dioverride data asli dari Supabase
+// (lihat useEffect loadQuickMenus) supaya id/gambar selalu sinkron dengan DB.
 const QUICK_MENUS = [
-  { id: 9001, name: 'Risol Vegetables', price: 2500, priceFormatted: 'Rp 2.500' },
-  { id: 9002, name: 'Risol Mayo Spesial', price: 3500, priceFormatted: 'Rp 3.500' },
-  { id: 9003, name: 'Risol Ayam Pedas', price: 3000, priceFormatted: 'Rp 3.000' },
-  { id: 9004, name: 'Risol Keju Lumer', price: 4000, priceFormatted: 'Rp 4.000' },
+  { id: 3, name: 'Risol Vegetables', price: 2500, priceFormatted: 'Rp 2.500', image: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=200&q=80' },
+  { id: 1, name: 'Risol Mayo Spesial', price: 3500, priceFormatted: 'Rp 3.500', image: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?auto=format&fit=crop&w=200&q=80' },
+  { id: 2, name: 'Risol Pedas Mercon', price: 3000, priceFormatted: 'Rp 3.000', image: 'https://images.unsplash.com/photo-1541529086526-db283c563270?auto=format&fit=crop&w=200&q=80' },
+  { id: 4, name: 'Risol Keju Mozzarella', price: 4000, priceFormatted: 'Rp 4.000', image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=200&q=80' },
 ];
 
 type PaymentMethod = 'COD' | 'QRIS' | null;
@@ -26,6 +29,29 @@ export default function CheckoutPage() {
   const [lastOrder, setLastOrder] = useState<any>(null);
 
   const [shippingOption, setShippingOption] = useState<ShippingOption>(null);
+  // 🖼️ Menu tambahan pakai data produk asli dari Supabase (id, harga, gambar)
+  // supaya item yang ditambahkan punya gambar & id yang sama dengan katalog.
+  const [quickMenus, setQuickMenus] = useState(QUICK_MENUS);
+
+  useEffect(() => {
+    const loadQuickMenus = async () => {
+      const { data } = await supabase
+        .from('products')
+        .select('id, name, price, image')
+        .order('id', { ascending: true })
+        .limit(4);
+      if (data && data.length > 0) {
+        setQuickMenus(data.map((row: any) => ({
+          id: row.id,
+          name: row.name,
+          price: Number(row.price),
+          priceFormatted: `Rp ${Number(row.price).toLocaleString('id-ID')}`,
+          image: row.image || '',
+        })));
+      }
+    };
+    loadQuickMenus();
+  }, []);
 
   useEffect(() => {
     const loadCartAndUser = () => {
@@ -139,9 +165,9 @@ export default function CheckoutPage() {
     message += `\n*Rincian Biaya:*\n`;
     message += `- Subtotal: Rp ${subtotal.toLocaleString('id-ID')}\n`;
     if (shippingOption === 'delivery') {
-      message += `- Pengiriman: *Diantar ke Lokasi (siapkan uang ongkir ke kurir)*\n`;
+      message += `- Pengiriman: *Diantar ke Lokasi (ongkir ditanggung pembeli — dibayar langsung ke kurir)*\n`;
     } else {
-      message += `- Pengiriman: *Ambil Sendiri di Toko (GRATIS)*\n`;
+      message += `- Pengiriman: *Ambil Sendiri di Toko (GRATIS ONGKIR)*\n`;
     }
     message += `- *Total: Rp ${totalPayment.toLocaleString('id-ID')}*\n\n`;
     message += `Metode Pembayaran: ${paymentMethod === 'COD' ? 'COD (Bayar di Tempat)' : 'QRIS (Bayar via QR Code)'}\n\n`;
@@ -207,6 +233,9 @@ export default function CheckoutPage() {
           payment_method: 'COD',
           total_price: totalPayment,
           status: 'Pending',
+          // 📦 Simpan cara pengiriman yang dipilih user ('pickup' | 'delivery')
+          // supaya admin & email notifikasi tahu pesanan ini diantar / diambil.
+          shipping_option: shippingOption || null,
           products: cart.map((item) => ({ id: item.id, name: item.name, quantity: item.quantity, price: item.price })),
         })
         .select()
@@ -248,6 +277,7 @@ export default function CheckoutPage() {
           totalPrice: totalPayment,
           paymentMethod: 'COD',
           address: userData.address,
+          shippingOption: shippingOption || null,
           items: cart.map((item) => ({ name: item.name, quantity: item.quantity, price: item.price })),
         }),
       }).catch(() => {});
@@ -397,6 +427,7 @@ export default function CheckoutPage() {
             totalPrice: pendingData.total_price,
             paymentMethod: 'QRIS',
             address: pendingData.address,
+            shippingOption: pendingData.shippingOption || pendingData.shipping_option || null,
             items: pendingData.items,
           }),
         }).catch(() => {});
@@ -512,7 +543,7 @@ export default function CheckoutPage() {
                   className="w-full bg-slate-50/80 font-bold text-slate-900 px-4 py-3.5 rounded-2xl border border-slate-200/80 focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition duration-200 resize-none"
                   placeholder="Contoh: jl cimpaeun kecamatan tapos kota depok jawa barat"
                 />
-                <p className="text-[9px] text-slate-400 mt-1 font-medium">Tulis alamat lengkap: nama jalan, kecamatan, kota, provinsi. Sistem otomatis mendeteksi lokasi Anda.</p>
+                <p className="text-[9px] text-slate-400 mt-1 font-medium">Tulis alamat lengkap: nama jalan, RT/RW, kecamatan, kota, provinsi. Untuk mempermudah kurir untuk mengantarkan pesanan ke lokasi Anda.</p>
               </div>
 
               {/* Opsi Pengiriman */}
@@ -527,7 +558,7 @@ export default function CheckoutPage() {
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" /></svg>
                     </div>
                     <span className="text-xs font-black text-slate-900">Ambil di Toko</span>
-                    <span className="text-[10px] text-emerald-600 font-bold">GRATIS</span>
+                    <span className="text-[10px] text-emerald-600 font-bold">Gratis Ongkir</span>
                   </button>
                   <button type="button" onClick={() => setShippingOption('delivery')}
                     className={`flex flex-col items-center gap-1.5 p-4 rounded-2xl border-2 transition-all cursor-pointer ${
@@ -537,7 +568,7 @@ export default function CheckoutPage() {
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H18.75m-7.5-3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg>
                     </div>
                     <span className="text-xs font-black text-slate-900">Diantar</span>
-                    <span className="text-[10px] text-orange-600 font-bold">Bayar ke Kurir</span>
+                    <span className="text-[10px] text-orange-600 font-bold">Bayar Ongkir ke Kurir</span>
                   </button>
                 </div>
                 {shippingOption === 'delivery' && (
@@ -575,7 +606,7 @@ export default function CheckoutPage() {
                 <div className="mb-4 p-4 bg-orange-50/60 border border-orange-100/80 rounded-2xl space-y-2.5">
                   <p className="text-[11px] font-black uppercase tracking-wider text-orange-800">Pilih Risol Tambahan:</p>
                   <div className="grid grid-cols-2 gap-2">
-                    {QUICK_MENUS.map((menu) => (
+                    {quickMenus.map((menu) => (
                       <button
                         key={menu.id}
                         onClick={() => addQuickItem(menu)}
@@ -603,9 +634,19 @@ export default function CheckoutPage() {
                 <div className="space-y-3 max-h-52 overflow-y-auto pr-2">
                   {cart.map((item) => (
                     <div key={item.id} className="flex justify-between items-center text-xs border-b border-slate-100/80 pb-3">
-                      <div className="pr-2">
-                        <p className="font-black text-slate-900">{item.name}</p>
-                        <p className="text-slate-400 font-bold">{item.priceFormatted || 'Rp ' + item.price.toLocaleString('id-ID')}</p>
+                      <div className="flex items-center gap-2.5 pr-2 min-w-0">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden bg-orange-100 shrink-0 flex items-center justify-center">
+                          {item.image ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-base" aria-hidden>🥟</span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-black text-slate-900 truncate">{item.name}</p>
+                          <p className="text-slate-400 font-bold">{item.priceFormatted || 'Rp ' + item.price.toLocaleString('id-ID')}</p>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-3">

@@ -1,23 +1,104 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
+import { STORE_ADDRESS, STORE_HOURS, shippingLabel } from '@/Lib/shipping';
 
 // SMTP handshake + Gmail relay can take a while on cold starts.
 export const maxDuration = 30;
 
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, orderId, totalPrice, paymentMethod, address } = await req.json();
+    const { name, email, orderId, totalPrice, paymentMethod, address, shippingOption } = await req.json();
 
     if (!name || !email || !orderId) {
       return NextResponse.json({ error: 'Name, email, and orderId are required' }, { status: 400 });
     }
 
     const paymentLabel = (paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD (Bayar di Tempat)';
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    // Fallback domain production, supaya link di email valid walau env var belum diset.
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://my-risol-app.vercel.app';
+
+    // 📦 Normalisasi cara pengiriman: 'delivery' | 'pickup' | null
+    const isPickup = shippingOption === 'pickup';
+    const isDelivery = shippingOption === 'delivery';
+    const shippingText = shippingLabel(shippingOption);
+
+    // Judul & highlight header menyesuaikan cara pengiriman
+    const headerTitle = isPickup
+      ? 'Pesanan Anda Siap Diambil'
+      : 'Pesanan Anda Siap Diantarkan';
+    const headerSubtitle = isPickup
+      ? 'Silakan ambil pesanan Anda di toko kami'
+      : 'Pesanan telah selesai disiapkan oleh tim kami';
+
+    // ℹ️ Info box utama — inti permintaan user:
+    // delivery -> tunggu kurir & siapkan uang
+    // pickup   -> pesanan sudah siap, ambil ke toko (cantumkan alamat toko)
+    const infoBox = isPickup
+      ? `
+                      <!-- Info Box: Ambil di Toko -->
+                      <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
+                        <tr>
+                          <td style="background-color:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:18px;">
+                            <table width="100%" cellpadding="0" cellspacing="0">
+                              <tr>
+                                <td width="32" valign="top">
+                                  <span style="display:inline-block;width:22px;height:22px;background:#16a34a;border-radius:6px;color:#ffffff;font-size:13px;font-weight:900;text-align:center;line-height:22px;">&#10003;</span>
+                                </td>
+                                <td style="padding-left:10px;">
+                                  <p style="margin:0 0 6px;color:#166534;font-size:13px;font-weight:800;">
+                                    Pesanan sudah siap — silakan ambil ke toko
+                                  </p>
+                                  <p style="margin:0 0 10px;color:#166534;font-size:12px;font-weight:600;line-height:1.6;">
+                                    Tunjukkan email ini ke kasir saat pengambilan.
+                                  </p>
+                                  <p style="margin:0;color:#166534;font-size:12px;font-weight:700;line-height:1.7;">
+                                    <span style="font-weight:800;">Alamat toko:</span><br>
+                                    <span style="font-weight:800;">${STORE_ADDRESS}</span><br>
+                                    <span style="font-weight:600;color:#15803d;">Jam operasional: ${STORE_HOURS}</span>
+                                  </p>
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>`
+      : `
+                      <!-- Info Box: Diantar ke Lokasi -->
+                      <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
+                        <tr>
+                          <td style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:18px;">
+                            <table width="100%" cellpadding="0" cellspacing="0">
+                              <tr>
+                                <td width="32" valign="top">
+                                  <span style="display:inline-block;width:22px;height:22px;background:#f59e0b;border-radius:6px;color:#ffffff;font-size:13px;font-weight:900;text-align:center;line-height:22px;">i</span>
+                                </td>
+                                <td style="padding-left:10px;">
+                                  <p style="margin:0 0 6px;color:#92400e;font-size:13px;font-weight:800;">
+                                    Mohon ditunggu, pesanan Anda sedang diantar
+                                  </p>
+                                  <p style="margin:0 0 8px;color:#92400e;font-size:12px;font-weight:700;line-height:1.7;">
+                                    ${paymentMethod && paymentMethod.toUpperCase().includes('QRIS')
+                                      ? 'Pembayaran QRIS Anda telah terverifikasi (ongkir tidak termasuk di dalamnya).'
+                                      : 'Silakan siapkan uang sesuai total pembayaran untuk dibayarkan ke kurir yang mengantarkan pesanan Anda.'
+                                    }
+                                  </p>
+                                  <p style="margin:0;color:#92400e;font-size:12px;font-weight:800;line-height:1.7;">
+                                    <span style="font-weight:800;">Mohon siapkan uang ongkir juga untuk kurir</span> — ongkir ditanggung pembeli dan dibayar langsung ke kurir saat pesanan tiba.
+                                  </p>
+                                </td>
+                              </tr>
+                            </table>
+                          </td>
+                        </tr>
+                      </table>`;
+
+    // Baris alamat di kartu detail: hanya untuk delivery. Untuk pickup,
+    // alamat toko sudah ditampilkan di info box — baris ini dihapus agar
+    // tidak membingungkan user.
 
     await sendGmail({
       to: email,
-      subject: `Pesanan #ORD-${orderId} Siap Diantarkan`,
+      subject: `Pesanan #ORD-${orderId} ${isPickup ? 'Siap Diambil di Toko' : 'Siap Diantarkan'}`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -38,10 +119,10 @@ export async function POST(req: NextRequest) {
                         <span style="font-size:20px;font-weight:900;color:#ffffff;letter-spacing:1px;">RP</span>
                       </div>
                       <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:900;letter-spacing:-0.5px;">
-                        Pesanan Anda Siap Diantarkan
+                        ${headerTitle}
                       </h1>
                       <p style="margin:8px 0 0;color:rgba(255,255,255,0.85);font-size:14px;font-weight:500;">
-                        Pesanan telah selesai disiapkan oleh tim kami
+                        ${headerSubtitle}
                       </p>
                     </td>
                   </tr>
@@ -53,7 +134,11 @@ export async function POST(req: NextRequest) {
                         Kepada Yth. <strong style="color:#1e293b;">${name}</strong>,
                       </p>
                       <p style="margin:0 0 24px;color:#475569;font-size:14px;line-height:1.7;">
-        Kami informasikan bahwa pesanan Anda telah <strong style="color:#16a34a;">selesai disiapkan</strong> dan <strong style="color:#16a34a;">siap diantarkan</strong> ke alamat Anda.
+        ${
+          isPickup
+            ? `Kami informasikan bahwa pesanan Anda telah <strong style="color:#16a34a;">selesai disiapkan</strong> dan <strong style="color:#16a34a;">sudah siap</strong> untuk Anda ambil di toko.`
+            : `Kami informasikan bahwa pesanan Anda telah <strong style="color:#16a34a;">selesai disiapkan</strong> dan <strong style="color:#16a34a;">siap diantarkan</strong> ke alamat Anda. Mohon ditunggu di lokasi ya!`
+        }
                       </p>
 
                       <!-- Order Info Card -->
@@ -79,39 +164,25 @@ export async function POST(req: NextRequest) {
                                   <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:700;">${paymentLabel}</p>
                                 </td>
                               </tr>
+                              ${shippingText ? `
+                              <tr>
+                                <td style="padding-bottom:16px;">
+                                  <p style="margin:0;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">Cara Pengiriman</p>
+                                  <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:700;">${isPickup ? 'Ambil di Toko' : 'Diantar ke Lokasi'}</p>
+                                </td>
+                              </tr>` : ''}
+                              ${!isPickup ? `
                               <tr>
                                 <td>
                                   <p style="margin:0;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">Alamat Pengiriman</p>
                                   <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:600;line-height:1.6;">${address || '-'}</p>
                                 </td>
-                              </tr>
-                            </table>
+                              </tr>` : ''}                            </table>
                           </td>
                         </tr>
                       </table>
 
-                      <!-- Info Box -->
-                      <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 28px;">
-                        <tr>
-                          <td style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:16px;">
-                            <table width="100%" cellpadding="0" cellspacing="0">
-                              <tr>
-                                <td width="32" valign="top">
-                                  <span style="display:inline-block;width:22px;height:22px;background:#f59e0b;border-radius:6px;color:#ffffff;font-size:13px;font-weight:900;text-align:center;line-height:22px;">i</span>
-                                </td>
-                                <td style="padding-left:10px;">
-                                  <p style="margin:0;color:#92400e;font-size:12px;font-weight:700;line-height:1.6;">
-                                    ${paymentMethod && paymentMethod.toUpperCase().includes('QRIS')
-                                      ? 'Pembayaran QRIS Anda telah terverifikasi. Mohon menyiapkan uang pas untuk biaya pengiriman apabila dikenakan.'
-                                      : 'Mohon menyiapkan uang sesuai total pembayaran untuk COD (bayar di tempat) saat pesanan tiba.'
-                                    }
-                                  </p>
-                                </td>
-                              </tr>
-                            </table>
-                          </td>
-                        </tr>
-                      </table>
+                      ${infoBox}
 
                       <!-- CTA Button -->
                       <table width="100%" cellpadding="0" cellspacing="0" style="margin:0;">

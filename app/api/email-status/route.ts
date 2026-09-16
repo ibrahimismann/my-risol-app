@@ -13,6 +13,7 @@ export async function GET() {
     envChecked: {
       BREVO_SMTP_USER: Boolean(process.env.BREVO_SMTP_USER),
       BREVO_SMTP_PASS: Boolean(process.env.BREVO_SMTP_PASS),
+      BREVO_API_KEY: Boolean(process.env.BREVO_API_KEY),
       GMAIL_USER: Boolean(process.env.GMAIL_USER),
       GMAIL_APP_PASSWORD: Boolean(process.env.GMAIL_APP_PASSWORD),
       SMTP_FROM: Boolean(process.env.SMTP_FROM),

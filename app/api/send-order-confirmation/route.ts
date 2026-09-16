@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
+import { STORE_ADDRESS, shippingLabel } from '@/Lib/shipping';
 
 // SMTP handshake + Gmail relay can take a while on cold starts.
 export const maxDuration = 30;
@@ -15,14 +16,21 @@ interface OrderItem {
 
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, orderId, totalPrice, paymentMethod, address, items } = await req.json();
+    const { name, email, orderId, totalPrice, paymentMethod, address, items, shippingOption } = await req.json();
 
     if (!email || !orderId) {
       return NextResponse.json({ error: 'Email and orderId are required' }, { status: 400 });
     }
 
     const paymentLabel = (paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS (Sudah Dibayar)' : 'COD (Bayar di Tempat)';
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    // Fallback domain production, supaya link di email valid walau env var belum diset.
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://my-risol-app.vercel.app';
+
+    // 📦 Konten menyesuaikan cara pengiriman yang dipilih user di checkout
+    const isPickup = shippingOption === 'pickup';
+    const isDelivery = shippingOption === 'delivery';
+    const isQris = paymentMethod && paymentMethod.toUpperCase().includes('QRIS');
+    const shippingText = shippingLabel(shippingOption);
 
     const itemsList: OrderItem[] = Array.isArray(items) ? items : [];
     const itemsRows = itemsList.length
@@ -79,7 +87,7 @@ export async function POST(req: NextRequest) {
                         Kepada Yth. <strong style="color:#1e293b;">${name || 'Pelanggan'}</strong>,
                       </p>
                       <p style="margin:0 0 24px;color:#475569;font-size:14px;line-height:1.7;">
-                        Pesanan Anda <strong style="color:#ea580c;">telah kami terima</strong> dan saat ini <strong style="color:#ea580c;">sedang menunggu proses</strong> oleh tim kami. Kami akan menginformasikan kembali segera setelah pesanan siap diantarkan.
+                        Pesanan Anda <strong style="color:#ea580c;">telah kami terima</strong> dan saat ini <strong style="color:#ea580c;">sedang menunggu proses</strong> oleh tim kami. Kami akan menginformasikan kembali segera setelah pesanan siap ${isPickup ? 'diambil di toko' : 'diantarkan'}.
                       </p>
 
                       <!-- Order Info Card -->
@@ -99,10 +107,17 @@ export async function POST(req: NextRequest) {
                                   <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:700;">${paymentLabel}</p>
                                 </td>
                               </tr>
+                              ${shippingText ? `
+                              <tr>
+                                <td style="padding-bottom:16px;">
+                                  <p style="margin:0;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">Cara Pengiriman</p>
+                                  <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:700;">${isPickup ? 'Ambil di Toko (Gratis Ongkir)' : 'Diantar ke Lokasi (ongkir ditanggung pembeli)'}</p>
+                                </td>
+                              </tr>` : ''}
                               <tr>
                                 <td>
-                                  <p style="margin:0;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">Alamat Pengiriman</p>
-                                  <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:600;line-height:1.6;">${address || '-'}</p>
+                                  <p style="margin:0;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">${isPickup ? 'Lokasi Pengambilan (Alamat Toko)' : 'Alamat Pengiriman'}</p>
+                                  <p style="margin:4px 0 0;color:#1e293b;font-size:13px;font-weight:600;line-height:1.6;">${isPickup ? STORE_ADDRESS : (address || '-')}</p>
                                 </td>
                               </tr>
                             </table>
@@ -140,9 +155,13 @@ export async function POST(req: NextRequest) {
                                 <td style="padding-left:10px;">
                                   <p style="margin:0;color:#92400e;font-size:12px;font-weight:700;line-height:1.6;">
                                     ${
-                                      paymentMethod && paymentMethod.toUpperCase().includes('QRIS')
-                                        ? 'Pembayaran QRIS Anda telah terverifikasi. Pesanan langsung diteruskan ke dapur untuk diproses.'
-                                        : 'Pesanan Anda akan diproses setelah konfirmasi admin. Mohon menyiapkan uang pas untuk pembayaran COD saat pesanan tiba.'
+                                      isPickup
+                                        ? (isQris
+                                            ? 'Pembayaran QRIS Anda telah terverifikasi. Pesanan akan diproses setelah konfirmasi admin — kami kabari lagi begitu pesanan siap diambil di toko (gratis ongkir).'
+                                            : 'Pesanan Anda akan diproses setelah konfirmasi admin. Karena Anda memilih Ambil di Toko, tidak ada biaya ongkir — pembayaran COD dibayarkan saat Anda mengambil pesanan di toko.')
+                                        : (isQris
+                                            ? 'Pembayaran QRIS Anda telah terverifikasi. Pesanan langsung diteruskan ke dapur untuk diproses. Mohon siapkan uang ongkir untuk kurir, karena ongkir ditanggung pembeli.'
+                                            : 'Pesanan Anda akan diproses setelah konfirmasi admin. Mohon menyiapkan uang pas untuk pembayaran COD + ongkir ke kurir saat pesanan tiba — ongkir ditanggung pembeli.')
                                     }
                                   </p>
                                 </td>

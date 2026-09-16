@@ -14,6 +14,8 @@ const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
 
 const brevoUser = process.env.BREVO_SMTP_USER || '';
 const brevoPass = process.env.BREVO_SMTP_PASS || '';
+// Brevo HTTP API key (plan B kalau SMTP key gagal dibuat di dashboard).
+const brevoApiKey = process.env.BREVO_API_KEY || '';
 
 const gmailUser = process.env.GMAIL_USER || '';
 const gmailPass = process.env.GMAIL_APP_PASSWORD || '';
@@ -23,17 +25,28 @@ const gmailPass = process.env.GMAIL_APP_PASSWORD || '';
 export const mailFrom =
   process.env.SMTP_FROM || brevoUser || gmailUser;
 
+// 🏷️ Nama pengirim yang tampil di inbox user (bukan alamat email-nya).
+// Bisa diganti via env var SMTP_FROM_NAME tanpa perlu ubah kode.
+export const MAIL_FROM_NAME = process.env.SMTP_FROM_NAME || 'RisolPro';
+
+// 📮 Alamat balasan (reply-to): email yang dibalas user oleh customer
+// mengarah ke inbox asli, sementara nama "RisolPro" tetap tampil di From.
+export const mailReplyTo = brevoUser || gmailUser || mailFrom;
+
 let transporter: Transporter | null = null;
 
 // Diagnostic helper: which transport mode is active right now. Exposed via
 // /api/email-status so we can verify SMTP config on Vercel without secrets.
 export function getTransportInfo(): {
-  mode: 'brevo' | 'gmail' | 'none';
+  mode: 'brevo' | 'brevo-api' | 'gmail' | 'none';
   host: string;
   from: string;
 } {
   if (brevoUser && brevoPass) {
     return { mode: 'brevo', host: SMTP_HOST, from: mailFrom };
+  }
+  if (brevoApiKey) {
+    return { mode: 'brevo-api', host: 'api.brevo.com', from: mailFrom };
   }
   if (gmailUser && gmailPass) {
     return { mode: 'gmail', host: 'smtp.gmail.com', from: mailFrom };
@@ -62,8 +75,8 @@ function getTransporter(): Transporter {
       });
     } else {
       throw new Error(
-        'SMTP is not configured. Set BREVO_SMTP_USER and BREVO_SMTP_PASS in .env.local ' +
-        '(or legacy GMAIL_USER + GMAIL_APP_PASSWORD).'
+        'Email is not configured. Set BREVO_API_KEY (atau BREVO_SMTP_USER + BREVO_SMTP_PASS, ' +
+        'atau GMAIL_USER + GMAIL_APP_PASSWORD) di .env.local.'
       );
     }
   }
@@ -84,15 +97,59 @@ function htmlToText(html: string): string {
     .trim();
 }
 
+// 🚀 Jalur Brevo HTTP API (plan B): kirim langsung lewat api.brevo.com,
+// tanpa SMTP. Dipakai kalau kredensial SMTP Brevo tidak tersedia.
+async function sendViaBrevoApi(options: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}): Promise<{ messageId: string }> {
+  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'api-key': brevoApiKey,
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      sender: { name: MAIL_FROM_NAME, email: mailFrom },
+      to: [{ email: options.to }],
+      subject: options.subject,
+      htmlContent: options.html,
+      textContent: options.text || htmlToText(options.html),
+      replyTo: { email: mailReplyTo },
+      headers: { 'X-Entity-Ref-ID': `risolpro-${Date.now()}` },
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Brevo API error ${res.status}: ${body}`);
+  }
+  const data = await res.json();
+  return { messageId: data.messageId || 'brevo-api' };
+}
+
 export async function sendGmail(options: {
   to: string;
   subject: string;
   html: string;
   text?: string;
 }): Promise<{ messageId: string; accepted?: string[] }> {
+  // Brevo HTTP API dipakai kalau SMTP Brevo tidak tersedia (mis. SMTP key
+  // gagal dibuat) tapi API key ada.
+  if (!(brevoUser && brevoPass) && brevoApiKey) {
+    return sendViaBrevoApi(options);
+  }
   const tx = getTransporter();
   const info = await tx.sendMail({
-    from: `"RisolPro Store" <${mailFrom}>`,
+    // Nama tampil "RisolPro" + alamat pengirim. Catatan: dengan Gmail SMTP,
+    // Gmail kadang tetap menampilkan alamat gmail di detail pengirim — untuk
+    // branding penuh & inbox di semua provider, gunakan Brevo + domain.
+    from: `"${MAIL_FROM_NAME}" <${mailFrom}>`,
+    // Balasan dari customer tetap masuk ke inbox asli.
+    replyTo: mailReplyTo,
     to: options.to,
     subject: options.subject,
     html: options.html,

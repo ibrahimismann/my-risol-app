@@ -17,7 +17,7 @@ interface Order {
   created_at: string;
 }
 
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Diantar' | 'Selesai';
+type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
 
 function OrdersContent() {
   const router = useRouter();
@@ -267,17 +267,15 @@ function OrdersContent() {
     const total = orders.length;
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
-    const delivering = orders.filter((o) => o.status === 'Diantar').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     const totalSpent = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
-    return { total, pending, processing, delivering, done, totalSpent };
+    return { total, pending, processing, done, totalSpent };
   }, [orders]);
 
   // ============= HELPERS =============
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
-    if (status === 'Diantar') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
@@ -489,15 +487,6 @@ function OrdersContent() {
             <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Sedang Diproses</p>
           </div>
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center mb-4">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
-                <path d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H18.75m-7.5-3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
-              </svg>
-            </div>
-            <p className="text-2xl font-black text-slate-900">{stats.delivering}</p>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Diantar</p>
-          </div>
-          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
                 <path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" />
@@ -521,10 +510,6 @@ function OrdersContent() {
             <div>
               <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-blue-600">Diproses</span><span className="text-slate-900">{stats.processing}</span></div>
               <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.processing / stats.total) * 100 : 0}%` }}></div></div>
-            </div>
-            <div>
-              <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-violet-600">Diantar</span><span className="text-slate-900">{stats.delivering}</span></div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-violet-500 rounded-full transition-all duration-500" style={{ width: `${stats.total ? (stats.delivering / stats.total) * 100 : 0}%` }}></div></div>
             </div>
             <div>
               <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-emerald-600">Selesai</span><span className="text-slate-900">{stats.done}</span></div>
@@ -552,7 +537,7 @@ function OrdersContent() {
         {/* Status Filter (hidden in public view) */}
         {!isPublicView && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(['Semua', 'Pending', 'Diproses', 'Diantar', 'Selesai'] as StatusFilter[]).map((s) => (
+          {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
             <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
           ))}
         </div>
@@ -749,10 +734,9 @@ function OrdersContent() {
                   const steps = [
                     { key: 'Pending', label: 'Dipesan', desc: 'Pesanan diterima', icon: 'doc' },
                     { key: 'Diproses', label: 'Diproses', desc: 'Sedang disiapkan', icon: 'chef' },
-                    { key: 'Diantar', label: 'Diantar', desc: 'Dalam perjalanan', icon: 'truck' },
                     { key: 'Selesai', label: 'Selesai', desc: 'Sudah diterima', icon: 'check' },
                   ];
-                  const statusOrder: Record<string, number> = { Pending: 0, Diproses: 1, Diantar: 2, Selesai: 3 };
+                  const statusOrder: Record<string, number> = { Pending: 0, Diproses: 1, Selesai: 2 };
                   const currentIdx = statusOrder[viewingOrder.status] ?? 0;
 
                   return (

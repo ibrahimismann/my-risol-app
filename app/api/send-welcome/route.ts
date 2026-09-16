@@ -114,7 +114,7 @@ export async function POST(req: NextRequest) {
                       <table width="100%" cellpadding="0" cellspacing="0" style="margin:28px 0 0;">
                         <tr>
                           <td align="center">
-                            <a href="${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}" style="display:inline-block;background:linear-gradient(135deg,#ea580c,#f59e0b);color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;padding:14px 36px;border-radius:16px;letter-spacing:0.5px;">
+                            <a href="${process.env.NEXT_PUBLIC_SITE_URL || 'https://my-risol-app.vercel.app'}" style="display:inline-block;background:linear-gradient(135deg,#ea580c,#f59e0b);color:#ffffff;font-size:14px;font-weight:800;text-decoration:none;padding:14px 36px;border-radius:16px;letter-spacing:0.5px;">
                               Mulai Berbelanja &rarr;
                             </a>
                           </td>

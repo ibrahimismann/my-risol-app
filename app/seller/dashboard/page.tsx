@@ -28,6 +28,7 @@ interface Order {
   total_price: number;
   status: string;
   created_at: string;
+  shipping_option?: string | null; // 'pickup' | 'delivery'
   products?: Array<{
     id: number;
     name: string;
@@ -37,7 +38,7 @@ interface Order {
 }
 
 type Tab = 'overview' | 'products' | 'orders' | 'customers' | 'settings';
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Diantar' | 'Selesai';
+type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
 type PaymentFilter = 'Semua' | 'COD' | 'QRIS';
 
 const EMPTY_PRODUCT_FORM = {
@@ -490,7 +491,7 @@ export default function SellerDashboardPage() {
     // Explicitly select field products (jsonb) agar tersedia saat admin membuka modal detail.
     const { data, error } = await supabase
       .from('orders')
-      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products')
+      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products, shipping_option')
       .order('created_at', { ascending: false });
     if (error) {
       showToast('Gagal memuat data pesanan dari database');
@@ -500,7 +501,9 @@ export default function SellerDashboardPage() {
     setLoadingOrders(false);
   };
 
-  // Helper: kirim email notifikasi pesanan siap antar (fire & forget)
+  // Helper: kirim email notifikasi pesanan siap antar (fire & forget).
+  // Isi email otomatis menyesuaikan cara pengiriman yang dipilih user:
+  // delivery = siapkan uang untuk kurir, pickup = ambil sendiri ke toko.
   const sendOrderReadyEmail = (order: Order) => {
     if (!order.email) return; // ga ada email di data order, skip
     fetch('/api/send-order-ready', {
@@ -513,6 +516,7 @@ export default function SellerDashboardPage() {
         totalPrice: order.total_price,
         paymentMethod: order.payment_method,
         address: order.address,
+        shippingOption: order.shipping_option || null,
       }),
     }).catch(() => {});
   };
@@ -525,8 +529,6 @@ export default function SellerDashboardPage() {
     const statusText =
       newStatus === 'Diproses'
         ? 'sedang diproses'
-        : newStatus === 'Diantar'
-        ? 'sedang diantar'
         : newStatus === 'Selesai'
         ? 'telah selesai dan siap dinikmati'
         : newStatus;
@@ -677,7 +679,7 @@ export default function SellerDashboardPage() {
       if (updatedOrder?.phone) {
         const notifKey = `notifications_${updatedOrder.phone}`;
         const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
-        const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Diantar' ? 'sedang diantar' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
+        const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
         existing.unshift({
           id: Date.now(),
           orderId: numericId,
@@ -1002,7 +1004,6 @@ export default function SellerDashboardPage() {
     const totalRevenue = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
-    const delivering = orders.filter((o) => o.status === 'Diantar').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     const avgOrder = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
 
@@ -1048,7 +1049,7 @@ export default function SellerDashboardPage() {
     // 🚫 Out of stock products
     const outOfStockProducts = products.filter((p) => (p.stock ?? 999) === 0);
 
-    return { totalOrders, totalRevenue, pending, processing, delivering, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue, topProducts, lowStockProducts, outOfStockProducts };
+    return { totalOrders, totalRevenue, pending, processing, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue, topProducts, lowStockProducts, outOfStockProducts };
   }, [orders, products]);
 
   // ============= CUSTOMERS (derived from orders) =============
@@ -1115,7 +1116,6 @@ export default function SellerDashboardPage() {
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
-    if (status === 'Diantar') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
@@ -1572,10 +1572,6 @@ export default function SellerDashboardPage() {
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-blue-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.processing / stats.totalOrders) * 100 : 0}%` }}></div></div>
                     </div>
                     <div>
-                      <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-violet-600">Diantar</span><span className="text-slate-900">{stats.delivering}</span></div>
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-violet-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.delivering / stats.totalOrders) * 100 : 0}%` }}></div></div>
-                    </div>
-                    <div>
                       <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-emerald-600">Selesai</span><span className="text-slate-900">{stats.done}</span></div>
                       <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.done / stats.totalOrders) * 100 : 0}%` }}></div></div>
                     </div>
@@ -1975,7 +1971,7 @@ export default function SellerDashboardPage() {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {(['Semua', 'Pending', 'Diproses', 'Diantar', 'Selesai'] as StatusFilter[]).map((s) => (
+                  {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
                     <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
                   ))}
                 </div>
@@ -2015,7 +2011,6 @@ export default function SellerDashboardPage() {
                   <p className="text-xs font-bold">{selectedOrderIds.length} pesanan dipilih</p>
                   <div className="flex items-center gap-2">
                     <button onClick={() => bulkUpdateStatus('Diproses')} disabled={bulkUpdating} className="text-[10px] font-black bg-blue-500 hover:bg-blue-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Diproses</button>
-                    <button onClick={() => bulkUpdateStatus('Diantar')} disabled={bulkUpdating} className="text-[10px] font-black bg-violet-500 hover:bg-violet-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Diantar</button>
                     <button onClick={() => bulkUpdateStatus('Selesai')} disabled={bulkUpdating} className="text-[10px] font-black bg-emerald-500 hover:bg-emerald-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Tandai Selesai</button>
                     <button onClick={() => setShowBulkDeleteOrdersConfirm(true)} className="text-[10px] font-black bg-red-500 hover:bg-red-600 px-3 py-2 rounded-lg transition disabled:opacity-50 cursor-pointer">Hapus</button>
                     <button onClick={() => setSelectedOrderIds([])} className="text-[10px] font-black text-slate-300 hover:text-white px-2 cursor-pointer">Batal</button>
@@ -2448,6 +2443,22 @@ export default function SellerDashboardPage() {
                 <p className="text-xs font-medium text-slate-700 leading-relaxed">{viewingOrder.address}</p>
               </div>
 
+              {/* 📦 Cara pengiriman yang dipilih user saat checkout */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Cara Pengiriman</p>
+                {viewingOrder.shipping_option === 'delivery' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black bg-violet-50 text-violet-600 border border-violet-100">
+                    🛵 Diantar ke Lokasi
+                  </span>
+                ) : viewingOrder.shipping_option === 'pickup' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-600 border border-emerald-100">
+                    🏪 Ambil di Toko
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium text-slate-400">Tidak dicantumkan</span>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
@@ -2468,8 +2479,8 @@ export default function SellerDashboardPage() {
 
               <div>
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">Ubah Status</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {['Pending', 'Diproses', 'Diantar', 'Selesai'].map((s) => (
+                <div className="grid grid-cols-3 gap-2">
+                  {['Pending', 'Diproses', 'Selesai'].map((s) => (
                     <button
                       key={s}
                       onClick={() => { updateOrderStatus(viewingOrder.id, s); setViewingOrder({ ...viewingOrder, status: s }); }}

@@ -571,8 +571,6 @@ export default function Home() {
     ? 'bg-emerald-500'
     : latestUnreadStatus === 'Diproses'
     ? 'bg-blue-500'
-    : latestUnreadStatus === 'Diantar'
-    ? 'bg-violet-500'
     : 'bg-orange-500'; // Pending atau default
 
   const markNotificationsRead = () => {
@@ -716,7 +714,7 @@ export default function Home() {
                 title="Notifikasi Pesanan"
               >
                 <div className="relative">
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${unreadCount > 0 ? notifBadgeColor === 'bg-orange-500' ? 'text-orange-600' : notifBadgeColor === 'bg-blue-500' ? 'text-blue-600' : notifBadgeColor === 'bg-violet-500' ? 'text-violet-600' : 'text-emerald-600' : ''}`}>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${unreadCount > 0 ? notifBadgeColor === 'bg-orange-500' ? 'text-orange-600' : notifBadgeColor === 'bg-blue-500' ? 'text-blue-600' : 'text-emerald-600' : ''}`}>
                     <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
                   </svg>
                   {unreadCount > 0 && (
@@ -749,18 +747,16 @@ export default function Home() {
                       </div>
                     ) : (
                       notifications.slice(0, 10).map((n) => {
-                        const dotColor = n.status === 'Selesai' ? 'bg-emerald-500' : n.status === 'Diproses' ? 'bg-blue-500' : n.status === 'Diantar' ? 'bg-violet-500' : 'bg-orange-500';
-                        const bgColor = n.status === 'Selesai' ? 'bg-emerald-50/30' : n.status === 'Diproses' ? 'bg-blue-50/30' : n.status === 'Diantar' ? 'bg-violet-50/30' : 'bg-orange-50/30';
+                        const dotColor = n.status === 'Selesai' ? 'bg-emerald-500' : n.status === 'Diproses' ? 'bg-blue-500' : 'bg-orange-500';
+                        const bgColor = n.status === 'Selesai' ? 'bg-emerald-50/30' : n.status === 'Diproses' ? 'bg-blue-50/30' : 'bg-orange-50/30';
                         return (
                         <div key={n.id} className={`px-5 py-3.5 border-b border-slate-50 hover:bg-slate-50/60 transition ${!n.read ? bgColor : ''}`}>
                           <div className="flex items-start gap-3">
-                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : n.status === 'Diantar' ? 'bg-violet-100 text-violet-600' : 'bg-orange-100 text-orange-600'}`}>
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${n.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : n.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'}`}>
                               {n.status === 'Selesai' ? (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polyline points="20 6 9 17 4 12"/></svg>
                               ) : n.status === 'Diproses' ? (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
-                              ) : n.status === 'Diantar' ? (
-                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H18.75m-7.5-3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
                               ) : (
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                               )}
@@ -1639,9 +1635,26 @@ export default function Home() {
                 ) : (
                   cart.map((item) => (
                     <div key={item.id} className="group relative flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100 hover:border-orange-200 hover:bg-orange-50/30 transition-all duration-200">
-                      {/* Gambar Produk */}
+                      {/* Gambar Produk — pakai emoji sebagai fallback kalau URL gambar kosong/rusak */}
                       <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0">
-                        <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                        {item.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                            onError={(e) => {
+                              // Gambar rusak → tampilkan emoji, bukan icon broken image
+                              (e.target as HTMLImageElement).style.display = 'none';
+                              (e.target as HTMLImageElement).parentElement?.classList.add('flex', 'items-center', 'justify-center');
+                              (e.target as HTMLImageElement).parentElement?.insertAdjacentHTML('beforeend', '<span class="text-xl" aria-hidden>🥟</span>');
+                            }}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <span className="text-xl" aria-hidden>🥟</span>
+                          </div>
+                        )}
                       </div>
                       
                       {/* Info Produk */}
