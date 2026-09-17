@@ -10,6 +10,8 @@ import { createClient } from '@supabase/supabase-js';
 // Screen" dari menu Share Safari).
 // ============================================================
 
+// ⚠️ PENTING: ini kredensial VAPID buat web push notification (public + private key)
+// gua generate sendiri pake: npx web-push generate-vapid-keys — private key JANGAN dibocorin.
 const vapidSubject =
   process.env.VAPID_SUBJECT || 'mailto:ismanibrahim179@gmail.com';
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
@@ -46,6 +48,12 @@ export interface PushPayload {
 
 // Kirim push ke satu subscription. Mengembalikan status endpoint agar
 // pemanggil bisa membersihkan subscription yang sudah kedaluwarsa.
+//
+// ⚡ Urgency 'high' + TTL panjang adalah kunci agar notifikasi MUNCUL walau
+// Chrome sudah ditutup: FCM akan langsung 'wake up' perangkat (bukan menunda
+// sampai browser dibuka lagi) dan menyimpan pesan sampai 28 hari jika HP
+// sedang offline. Tanpa ini Android bisa menunda pengiriman sampai browser
+// dibuka — inilah penyebab notif "hilang" saat Chrome di-close.
 export async function sendPushToSubscription(
   subscription: unknown,
   payload: PushPayload
@@ -54,7 +62,14 @@ export async function sendPushToSubscription(
     ensureVapid();
     await webpush.sendNotification(
       subscription as Parameters<typeof webpush.sendNotification>[0],
-      JSON.stringify(payload)
+      JSON.stringify(payload),
+      {
+        // Tingkatkan prioritas: langsung kirim ke HP, jangan ditunda.
+        urgency: 'high',
+        // Simpan pesan di push service sampai 28 hari (maksimum standar)
+        // kalau HP sedang offline — dikirim segera setelah online lagi.
+        TTL: 2419200,
+      }
     );
     return 'ok';
   } catch (err: unknown) {
@@ -69,6 +84,8 @@ export async function sendPushToSubscription(
 }
 
 export function getSupabaseAdmin() {
+  // ⚠️ ini pake SUPABASE_SERVICE_ROLE_KEY (kredensial admin, melewati RLS)
+  // cuma boleh jalan di server, jangan pernah kepakai di client.
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   if (!url || !key) return null;

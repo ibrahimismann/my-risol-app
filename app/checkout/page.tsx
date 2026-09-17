@@ -477,6 +477,7 @@ export default function CheckoutPage() {
   const qrisPlaceholderData = encodeURIComponent(
     `RisolPro Pembayaran | Total: Rp${totalPayment.toLocaleString('id-ID')} | ${userData.name || 'Pelanggan'}`
   );
+  // ✅ API QR code ini gratis & tanpa kredensial (api.qrserver.com) — gak perlu API key buat generate QRIS
   const qrisImageSrc = REAL_QRIS_IMAGE_URL || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrisPlaceholderData}`;
 
   return (

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 import { showLocalNotification } from '@/Lib/notification-client';
+import { subscribeToOrderRealtime } from '@/Lib/realtime';
 
 
 interface Product {
@@ -122,7 +123,8 @@ export default function Home() {
     return () => document.removeEventListener('pointerdown', handler);
   }, [showNotifDropdown]);
 
-  // 🔄 Polling status pesanan — deteksi perubahan status & buat notifikasi
+  // ⚡ Realtime status pesanan — deteksi perubahan status & buat notifikasi
+  // Event realtime instan + backup polling 30 detik (jaga-jaga koneksi putus).
   useEffect(() => {
     if (!userSession?.phone) return;
 
@@ -180,11 +182,21 @@ export default function Home() {
       }
     };
 
-    // Poll segera saat mount
+    // Cek segera saat mount, lalu backup polling setiap 30 detik
     pollOrderStatus();
-    // Lalu setiap 20 detik
-    const interval = setInterval(pollOrderStatus, 20000);
-    return () => clearInterval(interval);
+    const interval = setInterval(pollOrderStatus, 30000);
+
+    // 🔴 Instan: langganan event INSERT/UPDATE tabel orders via Supabase Realtime.
+    // Begitu admin mengubah status di database, event langsung memicu
+    // pengecekan di sini — tanpa menunggu interval.
+    const unsubRealtime = subscribeToOrderRealtime(userSession.phone, () => {
+      pollOrderStatus();
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubRealtime();
+    };
   }, [userSession?.phone]);
 
   const handleLogout = () => {
@@ -1602,8 +1614,13 @@ export default function Home() {
         <div className="fixed inset-0 z-50 overflow-hidden">
           <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm transition-opacity" onClick={() => setIsCartOpen(false)}></div>
           
-          <div className="absolute inset-y-0 right-0 max-w-full flex pl-10">
-            <div className="w-screen max-w-md bg-white shadow-2xl flex flex-col rounded-l-3xl overflow-hidden">
+          {/* 📱 Mobile: bottom sheet slide dari bawah | 🖥️ sm ke atas: drawer dari kanan */}
+          <div className="absolute inset-x-0 bottom-0 sm:inset-y-0 sm:left-auto sm:right-0 flex sm:pl-10">
+            <div className="w-full sm:w-[28rem] max-h-[88vh] sm:max-h-full bg-white shadow-2xl flex flex-col rounded-t-3xl sm:rounded-t-none sm:rounded-l-3xl overflow-hidden animate-slide-up sm:animate-none">
+              {/* 📱 Handle sheet (cuma tampil di mobile) — tap area ini buat nutup keranjang */}
+              <button onClick={() => setIsCartOpen(false)} aria-label="Tutup keranjang" className="sm:hidden w-full pt-3 pb-1 flex justify-center cursor-pointer shrink-0">
+                <span className="w-10 h-1.5 rounded-full bg-slate-200"></span>
+              </button>
               {/* Header */}
               <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
                 <div className="flex items-center gap-3">
@@ -1690,7 +1707,7 @@ export default function Home() {
 
               {/* Footer */}
               {cart.length > 0 && (
-                <div className="border-t border-slate-100 bg-white px-6 py-5 space-y-4">
+                <div className="border-t border-slate-100 bg-white px-6 pt-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   {/* Ringkasan */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
@@ -1729,6 +1746,15 @@ export default function Home() {
         @keyframes marquee2 {
           0% { transform: translateX(100%); }
           100% { transform: translateX(0%); }
+        }
+
+        /* 📱 Animasi slide naik buat keranjang mode bottom sheet di mobile */
+        @keyframes slideUpSheet {
+          0% { transform: translateY(100%); }
+          100% { transform: translateY(0); }
+        }
+        .animate-slide-up {
+          animation: slideUpSheet 0.3s cubic-bezier(0.32, 0.72, 0, 1) both;
         }
         .animate-marquee {
           display: inline-block;

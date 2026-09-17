@@ -135,10 +135,23 @@ export async function isPushSubscribed(): Promise<boolean> {
 }
 
 // Fallback: tampilkan notifikasi langsung dari halaman yang sedang terbuka
-// (dipakai saat polling mendeteksi perubahan status pesanan).
+// (dipakai saat realtime/polling mendeteksi perubahan status pesanan).
 export function showLocalNotification(title: string, body: string, url = '/orders') {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
+
+  // Dedup lintas-tab: kalau user membuka beberapa tab (home + orders),
+  // event realtime sama bisa terdeteksi di semua tab sekaligus. Jangan
+  // tampilkan notifikasi sistem yang identik dua kali dalam 60 detik.
+  try {
+    const seenKey = `risolpro_seen_notif_${title}_${url}`;
+    const last = Number(sessionStorage.getItem(seenKey) || 0);
+    if (Date.now() - last < 60_000) return;
+    sessionStorage.setItem(seenKey, String(Date.now()));
+  } catch {
+    // sessionStorage tidak tersedia — lanjut tampilkan notifikasi saja
+  }
+
   const options: NotificationOptions = {
     body,
     icon: '/icon-192.png',

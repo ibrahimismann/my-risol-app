@@ -9,12 +9,15 @@ import { createTransport, type Transporter } from 'nodemailer';
 // Fallback: if Brevo credentials are not set, it falls back to the old
 // Gmail SMTP setup (GMAIL_USER + GMAIL_APP_PASSWORD), which only reliably
 // reaches the Gmail account owner's own inbox.
+// ⚠️ PENTING: ini bagian kredensial email gua (BREVO & GMAIL) — semua ambil dari .env.local
+// jangan hardcode kesini, cukup isi env var nya aja. Brevo = pengirim utama, Gmail cuma cadangan.
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp-relay.brevo.com';
 const SMTP_PORT = Number(process.env.SMTP_PORT || 587);
 
 const brevoUser = process.env.BREVO_SMTP_USER || '';
 const brevoPass = process.env.BREVO_SMTP_PASS || '';
 // Brevo HTTP API key (plan B kalau SMTP key gagal dibuat di dashboard).
+// ⚠️ ini juga kredensial BREVO_API_KEY — rahasia, jangan disebar.
 const brevoApiKey = process.env.BREVO_API_KEY || '';
 
 const gmailUser = process.env.GMAIL_USER || '';

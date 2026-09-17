@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 import { showLocalNotification } from '@/Lib/notification-client';
+import { subscribeToOrderRealtime } from '@/Lib/realtime';
 
 interface Order {
   id: number;
@@ -110,7 +111,8 @@ function OrdersContent() {
     }
   }, [isChecking, userSession]);
 
-  // 🔄 Polling status pesanan — deteksi perubahan status & buat notifikasi
+  // 🔄 Realtime status pesanan — deteksi perubahan status & buat notifikasi
+  // Event realtime instan + backup polling 30 detik (jaga-jaga koneksi putus).
   useEffect(() => {
     if (!userSession?.phone) return;
 
@@ -164,9 +166,21 @@ function OrdersContent() {
       }
     };
 
+    // Cek segera saat mount, lalu backup polling setiap 30 detik
     pollOrderStatus();
-    const interval = setInterval(pollOrderStatus, 20000);
-    return () => clearInterval(interval);
+    const interval = setInterval(pollOrderStatus, 30000);
+
+    // 🔴 Instan: langganan event INSERT/UPDATE tabel orders via Supabase Realtime.
+    // Begitu admin mengubah status di database, event langsung memicu
+    // pengecekan di sini — tanpa menunggu interval.
+    const unsubRealtime = subscribeToOrderRealtime(userSession.phone, () => {
+      pollOrderStatus();
+    });
+
+    return () => {
+      clearInterval(interval);
+      unsubRealtime();
+    };
   }, [userSession?.phone]);
 
   // ============= FETCH ORDERS =============

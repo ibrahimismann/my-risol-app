@@ -23,7 +23,7 @@ function toRad(deg: number): number {
 }
 
 // Geocode alamat menjadi koordinat menggunakan Nominatim (OpenStreetMap)
-// Gratis, tanpa API key, rate limit: 1 request/detik
+// ✅ API ini gratis & TANPA kredensial/API key — aman dipakai, cuma dibatasi 1 request/detik
 export async function geocodeAddress(address: string): Promise<{ lat: number; lng: number } | null> {
   try {
     const query = encodeURIComponent(address);
