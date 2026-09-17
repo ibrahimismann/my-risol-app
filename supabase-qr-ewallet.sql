@@ -38,7 +38,4 @@ TO anon
 USING (TRUE)
 WITH CHECK (TRUE);
 
--- 4) (Opsional tapi disarankan) Realtime juga untuk kolom payment_verified,
---    supaya halaman checkout bisa tahu tanpa polling — polling 3 detik tetap
---    jalan sebagai backup. Lewati jika publication sudah menyertakan tabel orders.
--- alter publication supabase_realtime set (publish_params_via_partition_keys = off); -- tidak diperlukan
+

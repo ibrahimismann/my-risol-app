@@ -1,6 +1,6 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -59,7 +59,7 @@ export default function Home() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
-  // 🔔 Banner ajiban aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
+  // 🔔 Banner ajaib aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
   // LAYAR HP walau Chrome ditutup: user harus subscribe push sekali saja.
   const [showPushBanner, setShowPushBanner] = useState(false);
   const [pushActivating, setPushActivating] = useState(false);
@@ -116,18 +116,18 @@ export default function Home() {
     }
   }, []);
 
-  // 🔔 Cek apakah perlu nampilin banner aktivasi notifikasi:
-  // - user sudah login (punya nomor HP)
+  // 🔔 Cek apakah perlu nampilin banner aktivasi notifikasi.
+  // Muncul untuk SEMUA pengunjung baru (login maupun tamu), di mobile & desktop:
   // - izin notifikasi belum dimintakan (default) ATAU sudah granted tapi belum subscribe
   // - user belum menutup banner secara permanen
   useEffect(() => {
-    if (!isMounted || !userSession?.phone) return;
+    if (!isMounted) return;
     if (localStorage.getItem('push_banner_dismissed') === '1') return;
     if (!isPushSupported()) return;
 
     const check = async () => {
       const permission = getNotificationPermission();
-      if (permission === 'default') {
+      if (permission === 'default' || permission === 'unsupported') {
         setShowPushBanner(true);
       } else if (permission === 'granted') {
         const subscribed = await isPushSubscribed();
@@ -139,14 +139,25 @@ export default function Home() {
 
   // 🔔 Aktifkan notifikasi dari banner — setelah ini notif status pesanan
   // bakal muncul di lock screen HP walau aplikasi/Chrome sedang ditutup.
+  // Tamu (belum login) tetap bisa mengaktifkan: izin browser + subscribe
+  // pakai kunci sementara, dan kalau nanti login akun bakal di-rebind
+  // otomatis ke nomor HP akunnya oleh halaman /auth.
   const activatePushFromBanner = async () => {
-    if (!userSession?.phone || pushActivating) return;
+    if (pushActivating) return;
     setPushActivating(true);
-    const result = await subscribeToPush(userSession.phone);
+    let key = userSession?.phone as string | undefined;
+    if (!key) {
+      key = localStorage.getItem('guest_push_key') || '';
+      if (!key) {
+        key = `guest-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        try { localStorage.setItem('guest_push_key', key); } catch {}
+      }
+    }
+    const result = await subscribeToPush(key);
     setPushActivating(false);
     if (result.ok) {
       setShowPushBanner(false);
-      showToast('Notifikasi HP aktif! Kami kabari langsung saat status pesanan berubah 🔔');
+      showToast('Notifikasi HP aktif! Kami kabari langsung saat status pesanan berubah.');
     } else {
       showToast(result.error || 'Gagal mengaktifkan notifikasi');
     }
@@ -616,6 +627,53 @@ export default function Home() {
 
       return updatedCart;
     });
+  };  // 🧹 Kosongkan seluruh keranjang + kembalikan stok semua item ke database.
+  const clearCart = () => {
+    setCart((prevCart) => {
+      // Kembalikan stok tiap item sebanyak quantity yang dibatalkan
+      prevCart.forEach((item) => {
+        const qty = item.quantity ?? 0;
+        if (qty > 0) {
+          updateProductStock(item.id, qty).catch(() => {});
+        }
+      });
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify([]));
+      return [];
+    });
+    setShowClearCartConfirm(false);
+    showToast('Keranjang dikosongkan — stok produk dikembalikan.');
+  };
+
+  // 🧲 FAB keranjang bisa digeser kiri/kanan — biar gak nutupin konten di layar kecil.
+  // Tap biasa = buka keranjang; drag > 12px = cuma pindah posisi (gak buka keranjang).
+  const [fabPos, setFabPos] = useState(0); // jarak dari kanan dalam px
+  const [showClearCartConfirm, setShowClearCartConfirm] = useState(false);
+  const fabDrag = useRef({ active: false, moved: false, startX: 0, startPos: 0 });
+
+  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    fabDrag.current = { active: true, moved: false, startX: e.clientX, startPos: fabPos };
+  };
+
+  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (!fabDrag.current.active) return;
+    const dx = e.clientX - fabDrag.current.startX;
+    if (Math.abs(dx) > 12) fabDrag.current.moved = true;
+    const maxX = Math.max(0, (e.currentTarget?.ownerDocument?.defaultView?.innerWidth ?? 0) - 64);
+    setFabPos(Math.min(Math.max(fabDrag.current.startPos - dx, 0), Math.max(maxX, 0)));
+  };
+
+  const handleFabPointerEnd = () => {
+    fabDrag.current.active = false;
+  };
+
+  const handleFabClick = () => {
+    if (fabDrag.current.moved) {
+      // Barusan selesai drag — jangan buka keranjang
+      fabDrag.current.moved = false;
+      return;
+    }
+    setIsCartOpen(true);
   };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -655,7 +713,7 @@ export default function Home() {
       {/* 🍞 TOAST NOTIFICATION */}
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30 animate-bounce">
-          <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center text-[11px] shrink-0">✓</span>
+          <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12" /></svg></span>
           <span>{toastMessage}</span>
         </div>
       )}
@@ -702,11 +760,11 @@ export default function Home() {
                   <span className="text-xs font-bold text-slate-800 max-w-[60px] md:max-w-[110px] truncate hidden sm:inline">
                     {userSession.name || 'Profil'}
                   </span>
-                  <span className="text-[10px] text-slate-400 hidden sm:inline">▼</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 text-slate-400 hidden sm:inline" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
                 </button>
 
                 {showProfileDropdown && (
-                  <div className="absolute right-0 mt-3 w-72 bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 z-50">
+                  <div className="absolute right-0 mt-3 w-[calc(100vw-32px)] max-w-80 sm:w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 z-50">
                     <div className="border-b border-slate-100 pb-3 mb-3">
                       <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Akun Masuk</p>
                       <p className="text-sm font-black text-slate-900 mt-0.5">{userSession.name}</p>
@@ -862,7 +920,7 @@ export default function Home() {
                     </div>
                     <span className="font-black text-slate-900 text-sm">Menu Navigasi</span>
                   </div>
-                  <button onClick={() => setIsSidebarOpen(false)} className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 font-bold text-sm cursor-pointer transition">✕</button>
+                  <button onClick={() => setIsSidebarOpen(false)} aria-label="Tutup menu" className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
                 </div>
 
                 <div className="p-6 space-y-1.5 text-xs font-bold text-slate-700">
@@ -923,7 +981,7 @@ export default function Home() {
               </svg>
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-black leading-snug">Aktifkan Notifikasi Pesanan 🔔</p>
+              <p className="text-xs font-black leading-snug">Aktifkan Notifikasi Pesanan</p>
               <p className="text-[10px] text-white/70 font-medium leading-relaxed mt-0.5">
                 Notif langsung muncul di layar HP kamu saat status pesanan berubah — walau aplikasi sedang ditutup.
               </p>
@@ -935,7 +993,7 @@ export default function Home() {
             >
               {pushActivating ? 'Mengaktifkan...' : 'Aktifkan'}
             </button>
-            <button onClick={dismissPushBanner} aria-label="Tutup banner notifikasi" className="text-white/40 hover:text-white text-sm font-black cursor-pointer shrink-0 p-1">✕</button>
+            <button onClick={dismissPushBanner} aria-label="Tutup banner notifikasi" className="text-white/40 hover:text-white cursor-pointer shrink-0 p-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
           </div>
         </div>
       )}
@@ -954,8 +1012,8 @@ export default function Home() {
         </div>
       </div>
 
-      {/* 🌟 HERO SECTION */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 text-white py-16 sm:py-24 px-4 sm:px-6 text-center">
+      {/* 🌟 HERO SECTION — diringkas di mobile (CTA & trust strip tetap ada tapi lebih padat) */}
+      <header className="relative overflow-hidden bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 text-white py-10 sm:py-24 px-4 sm:px-6 text-center">
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:20px_20px]"></div>
         <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-white/10 blur-3xl"></div>
         <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-amber-300/20 blur-3xl"></div>
@@ -969,8 +1027,8 @@ export default function Home() {
           <p className="text-orange-100 text-xs sm:text-sm md:text-base leading-relaxed max-w-2xl mx-auto mb-6 sm:mb-10 font-medium px-2">
             Jelajahi {variantCount} pilihan varian rasa terbaik buatan rumah yang diolah secara higienis setiap hari.
           </p>
-          <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-8 sm:mb-12">
-            <a href="#menu" className="group relative inline-flex items-center justify-center gap-2 bg-white text-orange-600 font-black px-8 py-4 rounded-2xl text-xs uppercase tracking-wider shadow-xl hover:shadow-2xl hover:bg-orange-50 transition-all duration-300 transform hover:-translate-y-0.5 overflow-hidden">
+          <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-6 sm:mb-12">
+            <a href="#menu" className="group relative inline-flex items-center justify-center gap-2 bg-white text-orange-600 font-black px-8 py-4 rounded-2xl text-xs uppercase tracking-wider shadow-xl hover:shadow-2xl active:bg-orange-50 transition-all duration-300 transform active:-translate-y-0.5 overflow-hidden">
               <span className="relative z-10">Geser Katalog Menu</span>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="relative z-10 w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1">
                 <path d="M5 12h14M13 6l6 6-6 6" />
@@ -978,13 +1036,13 @@ export default function Home() {
             </a>
           </div>
 
-          {/* Strip Kepercayaan — memakai data yang sama dengan bagian statistik di bawah */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 sm:gap-x-8 gap-y-2 sm:gap-y-3 text-white/90 px-2">
+          {/* Strip Kepercayaan — dipadatkan di mobile jadi 1 baris scrollable ringan */}
+          <div className="flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-x-4 sm:gap-x-8 gap-y-2 sm:gap-y-3 text-white/90 px-2 overflow-x-auto sm:overflow-visible scrollbar-none">
             <div className="flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0">
                 <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
               </svg>
-              <span className="text-[10px] sm:text-xs font-bold">4.9/5 dari 500+ Ulasan</span>
+                <span className="text-[10px] sm:text-xs font-bold whitespace-nowrap">4.9/5 dari 500+ Ulasan</span>
             </div>
             <div className="w-px h-4 bg-white/25 hidden sm:block"></div>
             <div className="flex items-center gap-2">
@@ -992,14 +1050,14 @@ export default function Home() {
                 <path d="M12 22s8-4.5 8-11.8A8 8 0 0012 2a8 8 0 00-8 8.2C4 17.5 12 22 12 22z" />
                 <path d="M9.5 12l1.8 1.8L15 10" />
               </svg>
-              <span className="text-[10px] sm:text-xs font-bold">100% Higienis Tanpa Pengawet</span>
+            <span className="text-[10px] sm:text-xs font-bold whitespace-nowrap">100% Higienis Tanpa Pengawet</span>
             </div>
             <div className="w-px h-4 bg-white/25 hidden sm:block"></div>
             <div className="flex items-center gap-2">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0">
                 <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12L13 2z" />
               </svg>
-              <span className="text-[10px] sm:text-xs font-bold">Respon Cepat via WhatsApp</span>
+            <span className="text-[10px] sm:text-xs font-bold whitespace-nowrap">Respon Cepat via WhatsApp</span>
             </div>
           </div>
         </div>
@@ -1027,7 +1085,7 @@ export default function Home() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari varian risol..."
-            className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+            className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
           />
           {searchQuery && (
             <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
@@ -1144,7 +1202,7 @@ export default function Home() {
                   </div>
                 )}
 
-                {/* Harga & Tombol */}
+                {/* Harga & Tombol — tombol full-width di mobile biar gampang dijempol */}
                 <div className="mt-auto pt-3 flex items-end justify-between gap-3">
                   <div>
                     <span className="text-[9px] uppercase font-bold text-slate-400 block leading-none mb-0.5">Harga</span>
@@ -1152,7 +1210,8 @@ export default function Home() {
                   </div>
                   <button 
                     onClick={() => addToCart(p)}
-                    className="bg-orange-600 text-white px-4 py-2.5 rounded-xl text-[11px] font-extrabold hover:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer whitespace-nowrap"
+                    className="bg-orange-600 text-white px-4 py-3 rounded-xl text-[11px] font-extrabold active:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer whitespace-nowrap"
+                    aria-label={`Tambah ${p.name} ke keranjang`}
                   >
                     + Keranjang
                   </button>
@@ -1465,15 +1524,15 @@ export default function Home() {
 
               <div className="relative border-t border-white/20 pt-6 space-y-3">
                 <div className="flex items-center gap-3 text-xs font-bold">
-                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0">✓</span>
+                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12" /></svg></span>
                   <span>Diolah setiap hari di dapur higienis</span>
                 </div>
                 <div className="flex items-center gap-3 text-xs font-bold">
-                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0">✓</span>
+                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12" /></svg></span>
                   <span>Bahan baku segar pilihan lokal</span>
                 </div>
                 <div className="flex items-center gap-3 text-xs font-bold">
-                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0">✓</span>
+                  <span className="w-6 h-6 bg-white/15 rounded-lg flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><polyline points="20 6 9 17 4 12" /></svg></span>
                   <span>Pengiriman cepat via WhatsApp</span>
                 </div>
               </div>
@@ -1668,15 +1727,22 @@ export default function Home() {
         </div>
       </footer>
 
-      {/* 🎈 FLOATING CART BUTTON */}
+      {/* 🎈 FLOATING CART BUTTON — bisa digeser kiri/kanan (drag) biar gak nutupin konten,
+          posisi menyesuaikan safe-area iPhone (home indicator) */}
       <button 
-        onClick={() => setIsCartOpen(true)}
-        className="fixed bottom-5 right-5 sm:bottom-6 sm:right-6 z-40 bg-gradient-to-tr from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white p-3.5 sm:p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-300 transform hover:scale-110 cursor-pointer border-3 sm:border-4 border-white"
+        onPointerDown={handleFabPointerDown}
+        onPointerMove={handleFabPointerMove}
+        onPointerUp={handleFabPointerEnd}
+        onPointerCancel={handleFabPointerEnd}
+        onClick={handleFabClick}
+        style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom))', right: fabPos }}
+        className="fixed z-40 bg-gradient-to-tr from-orange-600 to-amber-500 active:from-orange-700 active:to-amber-600 text-white p-3.5 sm:p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-200 active:scale-95 cursor-pointer border-3 sm:border-4 border-white select-none touch-none"
         title="Buka Keranjang"
+        aria-label="Buka keranjang belanja"
       >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
+        <svg className="w-5 h-5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
         {totalItems > 0 && (
-          <span className="bg-slate-900 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center">
+          <span className="bg-slate-900 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center pointer-events-none">
             {totalItems}
           </span>
         )}
@@ -1695,7 +1761,7 @@ export default function Home() {
                 <span className="w-10 h-1.5 rounded-full bg-slate-200"></span>
               </button>
               {/* Header */}
-              <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
+              <div className="flex items-center justify-between px-5 sm:px-6 py-4 sm:py-5 border-b border-slate-100">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-md shadow-orange-500/20">
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
@@ -1705,6 +1771,15 @@ export default function Home() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{cart.length} {cart.length === 1 ? 'item' : 'items'}</p>
                   </div>
                 </div>
+                {cart.length > 0 && (
+                  <button
+                    onClick={() => setShowClearCartConfirm(true)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 text-red-500 hover:bg-red-100 border border-red-100 text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M10 11v6M14 11v6" /></svg>
+                    Kosongkan
+                  </button>
+                )}
                 <button onClick={() => setIsCartOpen(false)} className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 font-bold text-sm cursor-pointer transition">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                 </button>
@@ -1725,7 +1800,7 @@ export default function Home() {
                 ) : (
                   cart.map((item) => (
                     <div key={item.id} className="group relative flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50/80 border border-slate-100 hover:border-orange-200 hover:bg-orange-50/30 transition-all duration-200">
-                      {/* Gambar Produk — pakai emoji sebagai fallback kalau URL gambar kosong/rusak */}
+                      {/* Gambar Produk — pakai icon placeholder profesional kalau URL gambar kosong/rusak */}
                       <div className="w-14 h-14 rounded-xl overflow-hidden bg-slate-100 shrink-0">
                         {item.image ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -1737,12 +1812,12 @@ export default function Home() {
                               // Gambar rusak → tampilkan emoji, bukan icon broken image
                               (e.target as HTMLImageElement).style.display = 'none';
                               (e.target as HTMLImageElement).parentElement?.classList.add('flex', 'items-center', 'justify-center');
-                              (e.target as HTMLImageElement).parentElement?.insertAdjacentHTML('beforeend', '<span class="text-xl" aria-hidden>🥟</span>');
+                              (e.target as HTMLImageElement).parentElement?.insertAdjacentHTML('beforeend', '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"w-6 h-6 text-slate-300\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/></svg>');
                             }}
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center">
-                            <span className="text-xl" aria-hidden>🥟</span>
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6 text-slate-300" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg>
                           </div>
                         )}
                       </div>
@@ -1765,13 +1840,15 @@ export default function Home() {
                         </div>
                       </div>
 
-                      {/* Tombol Hapus */}
+                      {/* Tombol Hapus — selalu terlihat di mobile (tidak ada hover),
+                          di desktop tetap muncul saat hover kartu */}
                       <button 
                         onClick={() => removeFromCart(item.id)} 
-                        className="absolute top-2 right-2 w-6 h-6 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-300 hover:text-red-500 hover:border-red-200 hover:bg-red-50 transition-all opacity-0 group-hover:opacity-100 cursor-pointer"
+                        className="absolute top-2 right-2 w-7 h-7 flex items-center justify-center rounded-full bg-white border border-slate-200 text-slate-400 hover:text-red-500 hover:border-red-200 hover:bg-red-50 transition-all sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
                         title="Hapus dari keranjang"
+                        aria-label={`Hapus ${item.name} dari keranjang`}
                       >
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M10 11v6M14 11v6" /></svg>
                       </button>
                     </div>
                   ))
@@ -1780,9 +1857,9 @@ export default function Home() {
 
               {/* Footer */}
               {cart.length > 0 && (
-                <div className="border-t border-slate-100 bg-white px-6 pt-5 space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                <div className="border-t border-slate-100 bg-white px-5 sm:px-6 pt-4 space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   {/* Ringkasan */}
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex justify-between items-center">
                       <span className="text-xs font-medium text-slate-400">Subtotal ({cart.reduce((s, i) => s + i.quantity, 0)} item)</span>
                       <span className="text-xs font-bold text-slate-600">Rp {totalPrice.toLocaleString('id-ID')}</span>
@@ -1797,7 +1874,7 @@ export default function Home() {
                   {/* Tombol Checkout */}
                   <button
                     onClick={goToCheckout}
-                    className="group w-full flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-500 text-white py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider hover:from-orange-700 hover:to-amber-600 transition-all shadow-lg shadow-orange-500/25 cursor-pointer"
+                    className="group w-full flex items-center justify-center gap-2 bg-gradient-to-r from-orange-600 to-amber-500 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-wider active:from-orange-700 active:to-amber-600 transition-all shadow-lg shadow-orange-500/25 cursor-pointer"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
                     <span>Checkout Sekarang</span>
@@ -1881,7 +1958,7 @@ export default function Home() {
                 <p className="text-[10px] font-black uppercase tracking-widest text-orange-600">Tulis Ulasan</p>
                 <h3 className="font-black text-slate-900 text-base mt-0.5">{reviewProduct.name}</h3>
               </div>
-              <button onClick={() => setReviewProduct(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+              <button onClick={() => setReviewProduct(null)} aria-label="Tutup ulasan" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             </div>
 
             {/* Star Rating */}
@@ -1941,9 +2018,42 @@ export default function Home() {
       {lightboxImage && (
         <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setLightboxImage(null)}>
           <div className="relative max-w-2xl w-full" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setLightboxImage(null)} className="absolute -top-12 right-0 w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center hover:bg-white/30 transition cursor-pointer">✕</button>
+            <button onClick={() => setLightboxImage(null)} aria-label="Tutup gambar" className="absolute -top-12 right-0 w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center hover:bg-white/30 transition cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             <img src={lightboxImage.src} alt={lightboxImage.name} className="w-full rounded-2xl shadow-2xl object-contain max-h-[80vh]" />
             <p className="text-center text-white font-black text-sm mt-4">{lightboxImage.name}</p>
+          </div>
+        </div>
+      )}
+
+      {/* 🧹 KONFIRMASI KOSONGKAN KERANJANG */}
+      {showClearCartConfirm && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setShowClearCartConfirm(false)}>
+          <div
+            className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-slide-up sm:animate-none"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-200 mx-auto mb-4"></div>
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-red-50 border border-red-100 text-red-500 flex items-center justify-center mb-4">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><path d="M10 11v6M14 11v6" /></svg>
+            </div>
+            <h3 className="text-center font-black text-slate-900 text-sm">Kosongkan Keranjang?</h3>
+            <p className="text-center text-xs text-slate-500 font-medium leading-relaxed mt-1.5 mb-5">
+              Semua item akan dihapus dan stok produk dikembalikan ke toko. Tindakan ini tidak bisa dibatalkan.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                onClick={() => setShowClearCartConfirm(false)}
+                className="py-3 rounded-2xl bg-slate-100 text-slate-600 text-xs font-black uppercase tracking-wider active:bg-slate-200 transition cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={clearCart}
+                className="py-3 rounded-2xl bg-red-500 text-white text-xs font-black uppercase tracking-wider active:bg-red-600 transition shadow-md shadow-red-500/25 cursor-pointer"
+              >
+                Ya, Kosongkan
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -518,6 +518,7 @@ export default function SellerDashboardPage() {
         paymentMethod: order.payment_method,
         address: order.address,
         shippingOption: order.shipping_option || null,
+        items: order.products || [],
       }),
     }).catch(() => {});
   };
@@ -682,6 +683,7 @@ export default function SellerDashboardPage() {
             paymentMethod: 'QR E-Wallet',
             address: order.address,
             shippingOption: order.shipping_option || null,
+            items: order.products || [],
           }),
         }).catch(() => {});
       }
@@ -1275,7 +1277,7 @@ export default function SellerDashboardPage() {
       {/* 🍞 TOAST */}
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30">
-          <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center text-[11px] shrink-0">✓</span>
+          <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12" /></svg></span>
           <span>{toastMessage}</span>
         </div>
       )}
@@ -2134,7 +2136,7 @@ export default function SellerDashboardPage() {
                                   className="ml-1.5 mt-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-violet-600 text-white hover:bg-violet-700 transition disabled:opacity-50 cursor-pointer whitespace-nowrap inline-flex"
                                   title="Tandai pembayaran QR sudah diterima — pesanan langsung diproses & pembeli dapat notifikasi"
                                 >
-                                  {updatingOrderId === o.id ? 'Memverifikasi...' : '✓ Verifikasi Bayar'}
+                                  {updatingOrderId === o.id ? 'Memverifikasi...' : 'Verifikasi Bayar'}
                                 </button>
                               )}
                             </td>
@@ -2279,7 +2281,7 @@ export default function SellerDashboardPage() {
           <div className="bg-white rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 sticky top-0 bg-white z-10">
               <h3 className="font-black text-slate-900 text-sm">{editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}</h3>
-              <button onClick={() => setShowProductModal(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+              <button onClick={() => setShowProductModal(false)} aria-label="Tutup" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             </div>
 
             <div className="p-6 space-y-4">
@@ -2387,7 +2389,7 @@ export default function SellerDashboardPage() {
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Ganti Gambar</p>
                 <h3 className="font-black text-slate-900 text-sm truncate">{imageTarget.name}</h3>
               </div>
-              <button onClick={() => setImageTarget(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0">✕</button>
+              <button onClick={() => setImageTarget(null)} aria-label="Tutup" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             </div>
 
             <div className="p-6 space-y-4">
@@ -2494,7 +2496,7 @@ export default function SellerDashboardPage() {
                 <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Detail Pesanan</p>
                 <h3 className="font-black text-slate-900 text-base">#ORD-{viewingOrder.id}</h3>
               </div>
-              <button onClick={() => setViewingOrder(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+              <button onClick={() => setViewingOrder(null)} aria-label="Tutup detail" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             </div>
 
             <div className="p-6 space-y-4">
@@ -2521,11 +2523,11 @@ export default function SellerDashboardPage() {
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Cara Pengiriman</p>
                 {viewingOrder.shipping_option === 'delivery' ? (
                   <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black bg-violet-50 text-violet-600 border border-violet-100">
-                    🛵 Diantar ke Lokasi
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true"><path d="M5 18H3c-.6 0-1-.4-1-1V7c0-.6.4-1 1-1h10c.6 0 1 .4 1 1v11" /><path d="M14 9h4l4 4v4c0 .6-.4 1-1 1h-2" /><circle cx="7" cy="18" r="2" /><path d="M15 18H9" /><circle cx="17" cy="18" r="2" /></svg> Diantar ke Lokasi
                   </span>
                 ) : viewingOrder.shipping_option === 'pickup' ? (
                   <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-600 border border-emerald-100">
-                    🏪 Ambil di Toko
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" /><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" /><path d="M2 7h20" /><path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7" /></svg> Ambil di Toko
                   </span>
                 ) : (
                   <span className="text-xs font-medium text-slate-400">Tidak dicantumkan</span>
@@ -2545,6 +2547,32 @@ export default function SellerDashboardPage() {
                 </div>
               </div>
 
+              {/* 🛒 Daftar produk yang dipesan oleh pelanggan */}
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">Produk Dipesan</p>
+                {Array.isArray(viewingOrder.products) && viewingOrder.products.length > 0 ? (
+                  <div className="space-y-2">
+                    {viewingOrder.products.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-slate-100">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-800 truncate">{item.name}</p>
+                          <p className="text-[10px] font-medium text-slate-400">
+                            {item.quantity} pcs × Rp {Number(item.price || 0).toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                        <p className="text-xs font-black text-slate-700 shrink-0">Rp {Number((item.price || 0) * (item.quantity || 0)).toLocaleString('id-ID')}</p>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+                      <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Total Item</p>
+                      <p className="text-[10px] font-black text-slate-600">{viewingOrder.products.reduce((s, i) => s + (Number(i.quantity) || 0), 0)} pcs</p>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs font-medium text-slate-400">Tidak ada data produk pada pesanan ini</p>
+                )}
+              </div>
+
               <div className="bg-gradient-to-br from-orange-50 to-amber-50 p-4 rounded-2xl border border-orange-100 flex items-center justify-between">
                 <p className="text-xs font-black text-slate-700">Total Pembayaran</p>
                 <p className="text-lg font-black text-orange-600">Rp {Number(viewingOrder.total_price).toLocaleString('id-ID')}</p>
@@ -2557,7 +2585,7 @@ export default function SellerDashboardPage() {
                   disabled={updatingOrderId === viewingOrder.id}
                   className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black uppercase tracking-wider transition disabled:opacity-50 cursor-pointer"
                 >
-                  {updatingOrderId === viewingOrder.id ? 'Memverifikasi...' : '✓ Verifikasi Pembayaran Sudah Diterima'}
+                  {updatingOrderId === viewingOrder.id ? 'Memverifikasi...' : 'Verifikasi Pembayaran Sudah Diterima'}
                 </button>
               )}
 
@@ -2644,7 +2672,7 @@ export default function SellerDashboardPage() {
                   </span>
                 </div>
               </div>
-              <button onClick={() => setViewingCustomer(null)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+              <button onClick={() => setViewingCustomer(null)} aria-label="Tutup" className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
             </div>
 
             <div className="p-6 space-y-4">

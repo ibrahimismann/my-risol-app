@@ -19,6 +19,42 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* 📱 MOBILE-FIRST POLISH
+   – Hapus highlight biru saat tap di Android/iOS, ganti dengan feedback halus */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation; /* hilangkan delay 300ms & double-tap zoom */
+}
+
+/* 📱 Tinggi viewport stabil di mobile (address bar Chrome/Safari naik-turun).
+   Dipakai bersama utility min-h-dvh agar bottom sheet tidak terpotong. */
+:root {
+  --app-height: 100vh;
+}
+@supports (height: 100dvh) {
+  :root {
+    --app-height: 100dvh;
+  }
+}
+
+/* 📱 Scroll horizontal (slider katalog & filter) tanpa scrollbar, tetap bisa digeser */
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 📱 Smooth scroll dengan offset navbar sticky — anchor #menu dll tidak tertutup bar */
+html {
+  scroll-padding-top: 72px;
+}
+
 
 
 /* 🔔 Subtle bounce for notification bell */
@@ -46,4 +82,13 @@ body {
 @keyframes marquee2 {
   0% { transform: translateX(100%); }
   100% { transform: translateX(0); }
+}
+
+/* 📱 Animasi slide naik buat keranjang mode bottom sheet di mobile */
+@keyframes slide-up {
+  0% { transform: translateY(24px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.animate-slide-up {
+  animation: slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }

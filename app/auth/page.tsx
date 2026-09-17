@@ -96,12 +96,15 @@ export default function AuthPage() {
         // belum pernah diminta, banner "Aktifkan Notifikasi" di beranda yang
         // akan menanganinya (butuh gesture user — requestPermission dari
         // script otomatis sering diblokir browser).
+        // Kalau user sebelumnya aktifkan notif sebagai TAMU (kunci guest),
+        // subscribe ulang pakai nomor HP akun supaya subscription di-rebind
+        // dan notif pesanan akun ini tetap terkirim ke perangkat ini.
         if (foundUser.phone && 'serviceWorker' in navigator && 'PushManager' in window) {
-          import('@/Lib/notification-client').then(async ({ subscribeToPush, isPushSubscribed, getNotificationPermission }) => {
+          import('@/Lib/notification-client').then(async ({ subscribeToPush, getNotificationPermission }) => {
             try {
               if (getNotificationPermission() === 'granted') {
-                const already = await isPushSubscribed();
-                if (!already) await subscribeToPush(foundUser.phone);
+                await subscribeToPush(foundUser.phone);
+                try { localStorage.removeItem('guest_push_key'); } catch {}
               }
             } catch {
               // push gagal — jangan blokir proses login

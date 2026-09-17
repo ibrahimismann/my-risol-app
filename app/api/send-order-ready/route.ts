@@ -5,9 +5,33 @@ import { STORE_ADDRESS, STORE_HOURS, shippingLabel } from '@/Lib/shipping';
 // SMTP handshake + Gmail relay can take a while on cold starts.
 export const maxDuration = 30;
 
+interface OrderItem {
+  name: string;
+  quantity: number;
+  price: number;
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, orderId, totalPrice, paymentMethod, address, shippingOption } = await req.json();
+    const { name, email, orderId, totalPrice, paymentMethod, address, shippingOption, items } = await req.json();
+
+    // 🛒 Rincian item yang dipesan — ditampilkan sebagai tabel di email.
+    const itemsList: OrderItem[] = Array.isArray(items) ? items : [];
+    const itemsRows = itemsList.length
+      ? itemsList
+          .map(
+            (item) => `
+            <tr>
+              <td style="padding:10px 0;border-bottom:1px solid #dcfce7;color:#1e293b;font-size:13px;font-weight:600;">
+                ${item.name} <span style="color:#94a3b8;font-weight:700;">&times;${item.quantity}</span>
+              </td>
+              <td style="padding:10px 0;border-bottom:1px solid #dcfce7;color:#475569;font-size:13px;font-weight:700;text-align:right;white-space:nowrap;">
+                Rp ${Number(item.price * item.quantity || 0).toLocaleString('id-ID')}
+              </td>
+            </tr>`
+          )
+          .join('')
+      : '';
 
     if (!name || !email || !orderId) {
       return NextResponse.json({ error: 'Name, email, and orderId are required' }, { status: 400 });
@@ -183,6 +207,24 @@ export async function POST(req: NextRequest) {
                       </table>
 
                       ${infoBox}
+
+                      <!-- 🛒 Rincian Item Pesanan -->
+                      ${
+                        itemsRows
+                          ? `
+                      <p style="margin:0 0 8px;color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:1.5px;">Rincian Pesanan</p>
+                      <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;">
+                        ${itemsRows}
+                        <tr>
+                          <td style="padding:14px 0 0;color:#1e293b;font-size:14px;font-weight:900;">Total</td>
+                          <td style="padding:14px 0 0;color:#ea580c;font-size:16px;font-weight:900;text-align:right;white-space:nowrap;">
+                            Rp ${Number(totalPrice || 0).toLocaleString('id-ID')}
+                          </td>
+                        </tr>
+                      </table>
+                      <div style="height:24px;"></div>`
+                          : ''
+                      }
 
                       <!-- CTA Button -->
                       <table width="100%" cellpadding="0" cellspacing="0" style="margin:0;">
