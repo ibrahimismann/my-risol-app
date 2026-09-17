@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Name, email, and orderId are required' }, { status: 400 });
     }
 
-    const paymentLabel = (paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD (Bayar di Tempat)';
+    const paymentLabel = (paymentMethod || '').toUpperCase().includes('QR') ? 'QR E-Wallet' : 'COD (Bayar di Tempat)';
     // Fallback domain production, supaya link di email valid walau env var belum diset.
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://my-risol-app.vercel.app';
 
@@ -77,8 +77,8 @@ export async function POST(req: NextRequest) {
                                     Mohon ditunggu, pesanan Anda sedang diantar
                                   </p>
                                   <p style="margin:0 0 8px;color:#92400e;font-size:12px;font-weight:700;line-height:1.7;">
-                                    ${paymentMethod && paymentMethod.toUpperCase().includes('QRIS')
-                                      ? 'Pembayaran QRIS Anda telah terverifikasi (ongkir tidak termasuk di dalamnya).'
+                                    ${paymentMethod && paymentMethod.toUpperCase().includes('QR')
+                                      ? 'Pembayaran QR E-Wallet Anda telah terverifikasi (ongkir tidak termasuk di dalamnya).'
                                       : 'Silakan siapkan uang sesuai total pembayaran untuk dibayarkan ke kurir yang mengantarkan pesanan Anda.'
                                     }
                                   </p>

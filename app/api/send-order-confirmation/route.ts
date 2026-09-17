@@ -6,7 +6,7 @@ import { STORE_ADDRESS, shippingLabel } from '@/Lib/shipping';
 export const maxDuration = 30;
 
 // Email konfirmasi "Pesanan Diterima" — dikirim otomatis ke email pembeli
-// setiap kali pesanan baru berhasil dibuat (COD) atau QRIS terverifikasi.
+// setiap kali pesanan baru berhasil dibuat (COD) atau pembayaran QR E-Wallet terverifikasi.
 
 interface OrderItem {
   name: string;
@@ -22,14 +22,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Email and orderId are required' }, { status: 400 });
     }
 
-    const paymentLabel = (paymentMethod || '').toUpperCase().includes('QRIS') ? 'QRIS (Sudah Dibayar)' : 'COD (Bayar di Tempat)';
+    const paymentLabel = (paymentMethod || '').toUpperCase().includes('QR') ? 'QR E-Wallet (Sudah Dibayar)' : 'COD (Bayar di Tempat)';
     // Fallback domain production, supaya link di email valid walau env var belum diset.
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://my-risol-app.vercel.app';
 
     // 📦 Konten menyesuaikan cara pengiriman yang dipilih user di checkout
     const isPickup = shippingOption === 'pickup';
     const isDelivery = shippingOption === 'delivery';
-    const isQris = paymentMethod && paymentMethod.toUpperCase().includes('QRIS');
+    const isQris = paymentMethod && paymentMethod.toUpperCase().includes('QR');
     const shippingText = shippingLabel(shippingOption);
 
     const itemsList: OrderItem[] = Array.isArray(items) ? items : [];
@@ -157,10 +157,10 @@ export async function POST(req: NextRequest) {
                                     ${
                                       isPickup
                                         ? (isQris
-                                            ? 'Pembayaran QRIS Anda telah terverifikasi. Pesanan akan diproses setelah konfirmasi admin — kami kabari lagi begitu pesanan siap diambil di toko (gratis ongkir).'
+                                            ? 'Pembayaran QR E-Wallet Anda telah terverifikasi. Pesanan akan diproses setelah konfirmasi admin — kami kabari lagi begitu pesanan siap diambil di toko (gratis ongkir).'
                                             : 'Pesanan Anda akan diproses setelah konfirmasi admin. Karena Anda memilih Ambil di Toko, tidak ada biaya ongkir — pembayaran COD dibayarkan saat Anda mengambil pesanan di toko.')
                                         : (isQris
-                                            ? 'Pembayaran QRIS Anda telah terverifikasi. Pesanan langsung diteruskan ke dapur untuk diproses. Mohon siapkan uang ongkir untuk kurir, karena ongkir ditanggung pembeli.'
+                                            ? 'Pembayaran QR E-Wallet Anda telah terverifikasi. Pesanan langsung diteruskan ke dapur untuk diproses. Mohon siapkan uang ongkir untuk kurir, karena ongkir ditanggung pembeli.'
                                             : 'Pesanan Anda akan diproses setelah konfirmasi admin. Mohon menyiapkan uang pas untuk pembayaran COD + ongkir ke kurir saat pesanan tiba — ongkir ditanggung pembeli.')
                                     }
                                   </p>

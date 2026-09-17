@@ -15,8 +15,8 @@ const QUICK_MENUS = [
   { id: 4, name: 'Risol Keju Mozzarella', price: 4000, priceFormatted: 'Rp 4.000', image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=200&q=80' },
 ];
 
-type PaymentMethod = 'COD' | 'QRIS' | null;
-type CheckoutStage = 'form' | 'qris_waiting' | 'receipt';
+type PaymentMethod = 'COD' | 'QREWALLET' | null;
+type CheckoutStage = 'form' | 'qrewallet_waiting' | 'receipt';
 
 export default function CheckoutPage() {
   const [cart, setCart] = useState<any[]>([]);
@@ -170,7 +170,7 @@ export default function CheckoutPage() {
       message += `- Pengiriman: *Ambil Sendiri di Toko (GRATIS ONGKIR)*\n`;
     }
     message += `- *Total: Rp ${totalPayment.toLocaleString('id-ID')}*\n\n`;
-    message += `Metode Pembayaran: ${paymentMethod === 'COD' ? 'COD (Bayar di Tempat)' : 'QRIS (Bayar via QR Code)'}\n\n`;
+    message += `Metode Pembayaran: ${paymentMethod === 'COD' ? 'COD (Bayar di Tempat)' : 'QR E-Wallet (Bayar via QR Code)'}\n\n`;
     message += `Mohon segera diproses ya kak, terima kasih!`;
     return message;
   };
@@ -203,7 +203,7 @@ export default function CheckoutPage() {
     return `https://web.whatsapp.com/send?phone=${adminPhone}&text=${waMessage}`;
   };
 
-  const buildReceiptData = (orderId: number | string, method: 'COD' | 'QRIS', status: string) => ({    id: orderId, date: new Date(), name: userData.name || '-', phone: userData.phone || '-',
+  const buildReceiptData = (orderId: number | string, method: 'COD' | 'QREWALLET', status: string) => ({    id: orderId, date: new Date(), name: userData.name || '-', phone: userData.phone || '-',
     address: userData.address || '-', items: cart.map((item) => ({ ...item })),
     subtotal, shippingOption, total: totalPayment,
     paymentMethod: method, status,
@@ -320,19 +320,22 @@ export default function CheckoutPage() {
   };
 
   const [pendingOrderId, setPendingOrderId] = useState<number | string | null>(null);
-  const [qrisPollingError, setQrisPollingError] = useState(false);
+  const [qrPollingError, setQrPollingError] = useState(false);
 
-  const startQrisPayment = async () => {
+  // 📱 Checkout QR E-Wallet: pesanan LANGSUNG dimasukkan ke database dengan status
+  // "Menunggu Konfirmasi" — jadi langsung muncul di dashboard admin buat diverifikasi.
+  // Setelah admin verifikasi (payment_verified = true), struk otomatis muncul di sini.
+  const startQrEwalletPayment = async () => {
     if (cart.length === 0) {
       alert('Keranjang belanja Anda masih kosong!');
       return;
     }
     if (isSubmittingOrder) return;
 
-    // 🔒 Validasi stok sebelum QRIS checkout
-    const { data: stockCheckQris } = await supabase.from('products').select('id, name, stock');
-    if (stockCheckQris) {
-      const stockMap = new Map(stockCheckQris.map((s: any) => [s.id, s.stock ?? 999]));
+    // 🔒 Validasi stok sebelum checkout QR E-Wallet
+    const { data: stockCheckQr } = await supabase.from('products').select('id, name, stock');
+    if (stockCheckQr) {
+      const stockMap = new Map(stockCheckQr.map((s: any) => [s.id, s.stock ?? 999]));
       for (const item of cart) {
         const available = stockMap.get(item.id) ?? 999;
         if (item.quantity > available) {
@@ -343,70 +346,100 @@ export default function CheckoutPage() {
     }
 
     setIsSubmittingOrder(true);
-    setQrisPollingError(false);
+    setQrPollingError(false);
 
-    // Simpan data pesanan di localStorage — belum masuk DB.
-    // Data baru akan dimasukkan ke DB oleh admin setelah pembayaran terverifikasi.
-    const tempOrderId = `QRIS-${Date.now()}`;
-    const pendingData = {
-      tempOrderId,
-      buyer_name: userData.name || '-',
-      buyer_email: userData.email || '',
-      phone: userData.phone || '-',
-      address: userData.address || '-',
-      payment_method: 'QRIS',
-      total_price: totalPayment,
-      items: cart.map((item) => ({ ...item })),
-      subtotal,
-      shippingOption,
-      created_at: new Date().toISOString(),
-    };
-    localStorage.setItem('qris_pending_order', JSON.stringify(pendingData));
+    // 🗄️ Masukkan pesanan ke DB sekarang — status "Menunggu Konfirmasi" +
+    // payment_verified = false. Admin tinggal klik "Verifikasi" di dashboard.
+    let insertedOrderId: number | string = `QREW-${Date.now()}`;
+    try {
+      const { data, error } = await supabase
+        .from('orders')
+        .insert({
+          buyer_name: userData.name || '-',
+          email: userData.email || '',
+          phone: userData.phone || '-',
+          address: userData.address || '-',
+          payment_method: 'QR E-Wallet',
+          total_price: totalPayment,
+          status: 'Menunggu Konfirmasi',
+          payment_verified: false,
+          shipping_option: shippingOption || null,
+          products: cart.map((item) => ({ id: item.id, name: item.name, quantity: item.quantity, price: item.price })),
+        })
+        .select()
+        .single();
+      if (error) {
+        console.error('Gagal menyimpan pesanan QR ke Supabase:', error);
+      } else if (data) {
+        insertedOrderId = data.id;
+      }
+    } catch (err) {
+      console.error('Gagal menyimpan pesanan QR:', err);
+    }
 
-    setPendingOrderId(tempOrderId);
-    setCheckoutStage('qris_waiting');
+    // Simpan id pesanan di localStorage buat jaga-jaga kalau halaman ke-reload
+    // saat user masih melihat QR — polling tetap lanjut setelah reload.
+    localStorage.setItem('qrewallet_pending_order', JSON.stringify({ orderId: insertedOrderId }));
+
+    // 🔔 Notifikasi lonceng: pesanan dibuat, menunggu pembayaran & verifikasi admin
+    if (userData.phone) {
+      const notifKey = `notifications_${userData.phone}`;
+      const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
+      existing.unshift({
+        id: Date.now(),
+        orderId: insertedOrderId,
+        message: `Pesanan #ORD-${insertedOrderId} dibuat! Scan QR lalu tunggu verifikasi admin ya.`,
+        status: 'Menunggu Konfirmasi',
+        read: false,
+        createdAt: new Date().toISOString(),
+      });
+      localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+    }
+
+    setPendingOrderId(insertedOrderId);
+    setCheckoutStage('qrewallet_waiting');
     setIsSubmittingOrder(false);
   };
 
   useEffect(() => {
-    if (checkoutStage !== 'qris_waiting' || !pendingOrderId) return;
-
-    // Ambil data pending dari localStorage
-    const stored = localStorage.getItem('qris_pending_order');
-    if (!stored) return;
-    const pendingData = JSON.parse(stored);
+    if (checkoutStage !== 'qrewallet_waiting' || !pendingOrderId) return;
 
     const interval = setInterval(async () => {
-      // Cek apakah admin sudah membuat pesanan di DB dengan nomor HP yang sama & payment_verified = true
+      // Cek langsung pesanan ini di DB: apakah admin sudah verifikasi pembayaran?
       const { data, error } = await supabase
         .from('orders')
         .select('id, payment_verified, status')
-        .eq('phone', pendingData.phone)
-        .eq('payment_verified', true)
-        .eq('total_price', pendingData.total_price)
-        .gte('created_at', new Date(Date.now() - 60 * 60 * 1000).toISOString())
-        .order('created_at', { ascending: false })
-        .limit(1)
+        .eq('id', pendingOrderId)
         .single();
 
-      if (error || !data) {
-        // Belum ada konfirmasi dari admin — terus polling
-        setQrisPollingError(false);
+      if (error) {
+        // PGRST116 = baris belum/terjadi kesalahan kecil — biarkan polling lanjut,
+        // error lain tampilkan warning kecil di bawah QR.
+        if ((error as any)?.code === 'PGRST116') {
+          setQrPollingError(false);
+        } else {
+          setQrPollingError(true);
+        }
         return;
       }
-      setQrisPollingError(false);
+      if (!data || !data.payment_verified) {
+        // Admin belum verifikasi — terus polling
+        setQrPollingError(false);
+        return;
+      }
+      setQrPollingError(false);
 
       // Admin sudah konfirmasi — pesanan masuk ke DB!
       clearInterval(interval);
 
-      // 🔔 Buat notifikasi pesanan QRIS terverifikasi di lonceng user
-      if (pendingData.phone) {
-        const notifKey = `notifications_${pendingData.phone}`;
+      // 🔔 Buat notifikasi pembayaran terverifikasi di lonceng user
+      if (userData.phone) {
+        const notifKey = `notifications_${userData.phone}`;
         const existing = JSON.parse(localStorage.getItem(notifKey) || '[]');
         existing.unshift({
           id: Date.now(),
           orderId: data.id,
-          message: `Pembayaran QRIS Pesanan #ORD-${data.id} terverifikasi! Pesanan sedang diproses.`,
+          message: `Pembayaran QR E-Wallet Pesanan #ORD-${data.id} terverifikasi! Pesanan sedang diproses.`,
           status: 'Diproses',
           read: false,
           createdAt: new Date().toISOString(),
@@ -414,34 +447,32 @@ export default function CheckoutPage() {
         localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
       }
 
-      // 📧 Email konfirmasi "Pesanan Diterima" ke inbox email pembeli (QRIS terverifikasi)
-      const buyerEmail = userData.email || pendingData.buyer_email || '';
-      if (buyerEmail) {
+      // 📧 Email konfirmasi "Pesanan Diterima" ke inbox email pembeli (QR terverifikasi)
+      if (userData.email) {
         fetch('/api/send-order-confirmation', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            name: pendingData.buyer_name,
-            email: buyerEmail,
+            name: userData.name,
+            email: userData.email,
             orderId: data.id,
-            totalPrice: pendingData.total_price,
-            paymentMethod: 'QRIS',
-            address: pendingData.address,
-            shippingOption: pendingData.shippingOption || pendingData.shipping_option || null,
-            items: pendingData.items,
+            totalPrice: totalPayment,
+            paymentMethod: 'QR E-Wallet',
+            address: userData.address,
+            shippingOption: shippingOption || null,
+            items: cart.map((item) => ({ name: item.name, quantity: item.quantity, price: item.price })),
           }),
         }).catch(() => {});
       }
 
-      // 🔔 Push notification ke HP pembeli: QRIS terverifikasi
-      const buyerPhone = userData.phone || pendingData.phone || '';
-      if (buyerPhone) {
+      // 🔔 Push notification ke HP pembeli: pembayaran terverifikasi
+      if (userData.phone) {
         fetch('/api/push/send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            userKey: buyerPhone,
-            title: `Pembayaran QRIS #ORD-${data.id} terverifikasi!`,
+            userKey: userData.phone,
+            title: `Pembayaran QR E-Wallet #ORD-${data.id} terverifikasi!`,
             body: 'Pesanan kamu langsung diproses oleh dapur kami. Pantau statusnya di sini ya!',
             url: `/orders?orderId=${data.id}`,
             tag: `order-${data.id}-Diproses`,
@@ -449,19 +480,23 @@ export default function CheckoutPage() {
         }).catch(() => {});
       }
 
-      setLastOrder(buildReceiptData(data.id, 'QRIS', 'Lunas — Terverifikasi Admin'));
+      setLastOrder(buildReceiptData(data.id, 'QREWALLET', 'Lunas — Terverifikasi Admin'));
       const cartKey = getCartKey();
       if (cartKey) localStorage.removeItem(cartKey);
-      localStorage.removeItem('qris_pending_order');
+      localStorage.removeItem('qrewallet_pending_order');
       setCheckoutStage('receipt');
     }, 3000);
 
     return () => clearInterval(interval);
   }, [checkoutStage, pendingOrderId]);
 
-  const cancelQrisPayment = async () => {
-    // Hapus data pending dari localStorage (belum ada di DB)
-    localStorage.removeItem('qris_pending_order');
+  const cancelQrPayment = async () => {
+    // 🗑️ Pesanan sudah masuk DB dengan status "Menunggu Konfirmasi" —
+    // hapus dari DB biar gak jadi sampah data, lalu kembali ke form.
+    if (pendingOrderId && typeof pendingOrderId === 'number') {
+      await supabase.from('orders').delete().eq('id', pendingOrderId);
+    }
+    localStorage.removeItem('qrewallet_pending_order');
     setPendingOrderId(null);
     setCheckoutStage('form');
   };
@@ -473,12 +508,12 @@ export default function CheckoutPage() {
     setPendingOrderId(null);
   };
 
-  const REAL_QRIS_IMAGE_URL = ''; 
-  const qrisPlaceholderData = encodeURIComponent(
+  const REAL_QR_IMAGE_URL = ''; 
+  const qrPlaceholderData = encodeURIComponent(
     `RisolPro Pembayaran | Total: Rp${totalPayment.toLocaleString('id-ID')} | ${userData.name || 'Pelanggan'}`
   );
-  // ✅ API QR code ini gratis & tanpa kredensial (api.qrserver.com) — gak perlu API key buat generate QRIS
-  const qrisImageSrc = REAL_QRIS_IMAGE_URL || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrisPlaceholderData}`;
+  // ✅ API QR code ini gratis & tanpa kredensial (api.qrserver.com) — gak perlu API key buat generate QR
+  const qrImageSrc = REAL_QR_IMAGE_URL || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrPlaceholderData}`;
 
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-800 flex flex-col justify-between font-sans selection:bg-orange-500 selection:text-white">
@@ -724,20 +759,20 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('QRIS')}
+                    onClick={() => setPaymentMethod('QREWALLET')}
                     className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
-                      paymentMethod === 'QRIS'
+                      paymentMethod === 'QREWALLET'
                         ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]'
                         : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
                     }`}
                   >
                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
-                      paymentMethod === 'QRIS' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                      paymentMethod === 'QREWALLET' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
                     }`}>
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                     </div>
                     <div className="text-center">
-                      <span className="font-black text-slate-900 block leading-tight">QRIS</span>
+                      <span className="font-black text-slate-900 block leading-tight">QR E-Wallet</span>
                       <span className="text-[10px] text-slate-400 font-medium block mt-0.5">Scan & bayar instan</span>
                     </div>
                   </button>
@@ -759,15 +794,15 @@ export default function CheckoutPage() {
                 </a>
               )}
 
-              {paymentMethod === 'QRIS' && (
+              {paymentMethod === 'QREWALLET' && (
                 <button
                   type="button"
-                  onClick={startQrisPayment}
+                  onClick={startQrEwalletPayment}
                   disabled={cart.length === 0 || isSubmittingOrder || !shippingOption}
                   className="w-full mt-3 bg-orange-600 hover:bg-orange-700 text-white font-black text-xs uppercase tracking-wider py-4 rounded-2xl transition shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2.5 disabled:opacity-50 cursor-pointer hover:scale-[1.01]"
                 >
                   <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
-                  <span>{isSubmittingOrder ? 'Menyiapkan Pembayaran...' : 'Lanjutkan ke Pembayaran QRIS'}</span>
+                  <span>{isSubmittingOrder ? 'Menyiapkan Pembayaran...' : 'Lanjutkan ke Pembayaran QR E-Wallet'}</span>
                 </button>
               )}
 
@@ -785,23 +820,23 @@ export default function CheckoutPage() {
         </main>
       )}
 
-      {/* ================= TAHAP: MENUNGGU PEMBAYARAN QRIS ================= */}
-      {checkoutStage === 'qris_waiting' && (
+      {/* ================= TAHAP: MENUNGGU PEMBAYARAN QR E-WALLET ================= */}
+      {checkoutStage === 'qrewallet_waiting' && (
         <main className="max-w-md w-full mx-auto px-6 py-10 flex-1 flex items-center">
           <div className="w-full bg-white p-8 rounded-3xl border border-slate-100 shadow-xl text-center space-y-6">
             <span className="inline-block text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3.5 py-1.5 rounded-full">
               Scan Untuk Bayar
             </span>
             <div>
-              <h2 className="text-2xl font-black text-slate-900 mt-1">Pembayaran QRIS</h2>
+              <h2 className="text-2xl font-black text-slate-900 mt-1">Pembayaran QR E-Wallet</h2>
               <p className="text-xs text-slate-500 font-medium mt-1">
-                Scan kode QR di bawah ini pakai aplikasi e-wallet atau m-banking apa saja yang mendukung QRIS.
+                Scan kode QR di bawah ini pakai aplikasi e-wallet atau m-banking apa saja (GoPay, OVO, DANA, ShopeePay, dll).
               </p>
             </div>
 
             <div className="flex justify-center">
               <div className="p-4 bg-white border-2 border-slate-100 rounded-3xl shadow-md">
-                <img src={qrisImageSrc} alt="QRIS Payment" className="w-56 h-56 object-contain rounded-xl" />
+                <img src={qrImageSrc} alt="QR E-Wallet Payment" className="w-56 h-56 object-contain rounded-xl" />
               </div>
             </div>
 
@@ -821,7 +856,7 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {qrisPollingError && (
+            {qrPollingError && (
               <div className="flex items-center gap-2 justify-center"><svg className="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg><p className="text-[10px] text-red-500 font-bold">Gagal memeriksa status pembayaran. Memeriksa ulang otomatis...</p></div>
             )}
 
@@ -833,7 +868,7 @@ export default function CheckoutPage() {
 
             <button
               type="button"
-              onClick={cancelQrisPayment}
+              onClick={cancelQrPayment}
               className="w-full bg-white border border-slate-200 text-slate-500 hover:bg-slate-50 font-black text-xs uppercase tracking-wider py-3.5 rounded-xl transition cursor-pointer"
             >
               Batalkan Pesanan
@@ -853,7 +888,7 @@ export default function CheckoutPage() {
                 </svg>
               </div>
               <h2 className="text-lg font-black text-slate-900">
-                {lastOrder.paymentMethod === 'QRIS' ? 'Pembayaran Terverifikasi!' : 'Pesanan Berhasil Dibuat!'}
+                {lastOrder.paymentMethod === 'QREWALLET' ? 'Pembayaran Terverifikasi!' : 'Pesanan Berhasil Dibuat!'}
               </h2>
               <p className="text-xs text-slate-500 font-medium">Simpan atau screenshot struk ini sebagai bukti pemesanan.</p>
             </div>
@@ -879,13 +914,13 @@ export default function CheckoutPage() {
               </div>
             </Link>
 
-            {lastOrder.paymentMethod === 'QRIS' ? (
+            {lastOrder.paymentMethod === 'QREWALLET' ? (
               <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                 </div>
                 <div>
-                  <p className="text-xs font-black text-emerald-700">Pembayaran QRIS sudah dikonfirmasi admin</p>
+                  <p className="text-xs font-black text-emerald-700">Pembayaran QR E-Wallet sudah dikonfirmasi admin</p>
                   <p className="text-[10px] text-emerald-700/80 font-medium leading-relaxed mt-0.5">
                     Admin RisolPro telah mengecek dan memastikan dana Anda diterima. Pesanan sekarang akan segera diproses.
                   </p>
@@ -917,12 +952,12 @@ export default function CheckoutPage() {
               <div className="flex justify-between text-xs items-center">
                 <span className="text-slate-400 font-medium">Metode Bayar</span>
                 <span className="font-bold text-slate-700 inline-flex items-center gap-1.5">
-                  {lastOrder.paymentMethod === 'QRIS' ? (
+                  {lastOrder.paymentMethod === 'QREWALLET' ? (
                     <>
                       <span className="w-4 h-4 rounded-md bg-orange-500 text-white flex items-center justify-center">
                         <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                       </span>
-                      QRIS
+                      QR E-Wallet
                     </>
                   ) : (
                     <>
@@ -936,7 +971,7 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between text-xs">
                 <span className="text-slate-400 font-medium">Status Pembayaran</span>
-                <span className={`font-black ${lastOrder.paymentMethod === 'QRIS' ? 'text-emerald-600' : 'text-amber-600'}`}>{lastOrder.status}</span>
+                <span className={`font-black ${lastOrder.paymentMethod === 'QREWALLET' ? 'text-emerald-600' : 'text-amber-600'}`}>{lastOrder.status}</span>
               </div>
               <div className="flex justify-between text-xs">
                 <span className="text-slate-400 font-medium">Status Pesanan</span>

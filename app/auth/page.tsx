@@ -91,6 +91,24 @@ export default function AuthPage() {
         localStorage.setItem('user_session', JSON.stringify(sessionData));
         localStorage.setItem('just_logged_in', foundUser.name || 'Pelanggan');
 
+        // 🔔 Auto-aktifkan push notification biar notif status pesanan selalu
+        // muncul di layar HP walau Chrome/browser sudah ditutup. Kalau izin
+        // belum pernah diminta, banner "Aktifkan Notifikasi" di beranda yang
+        // akan menanganinya (butuh gesture user — requestPermission dari
+        // script otomatis sering diblokir browser).
+        if (foundUser.phone && 'serviceWorker' in navigator && 'PushManager' in window) {
+          import('@/Lib/notification-client').then(async ({ subscribeToPush, isPushSubscribed, getNotificationPermission }) => {
+            try {
+              if (getNotificationPermission() === 'granted') {
+                const already = await isPushSubscribed();
+                if (!already) await subscribeToPush(foundUser.phone);
+              }
+            } catch {
+              // push gagal — jangan blokir proses login
+            }
+          });
+        }
+
         router.push('/');
         router.refresh();
       } else {

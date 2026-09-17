@@ -15,10 +15,11 @@ interface Order {
   payment_method: string;
   total_price: number;
   status: string;
+  payment_verified?: boolean;
   created_at: string;
 }
 
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
+type StatusFilter = 'Semua' | 'Menunggu Konfirmasi' | 'Pending' | 'Diproses' | 'Selesai';
 
 function OrdersContent() {
   const router = useRouter();
@@ -290,17 +291,21 @@ function OrdersContent() {
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
+    if (status === 'Menunggu Konfirmasi') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
+  // 💳 Label & badge pembayaran — "QR E-Wallet" untuk metode QR
   const paymentBadgeClass = (method: string) => {
-    if ((method || '').toUpperCase().includes('QRIS')) return 'bg-violet-50 text-violet-600 border border-violet-100';
+    if ((method || '').toUpperCase().includes('QR')) return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-sky-50 text-sky-600 border border-sky-100';
   };
 
+  const paymentLabel = (method: string) => ((method || '').toUpperCase().includes('QR') ? 'QR E-Wallet' : 'COD');
+
   const paymentIcon = (method: string) => {
-    const isQris = ((method || '').toUpperCase().includes('QRIS'));
-    return isQris ? (
+    const isQr = ((method || '').toUpperCase().includes('QR'));
+    return isQr ? (
       <span className="w-4 h-4 rounded bg-orange-500 text-white flex items-center justify-center shrink-0">
         <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
@@ -551,7 +556,7 @@ function OrdersContent() {
         {/* Status Filter (hidden in public view) */}
         {!isPublicView && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
+          {(['Semua', 'Menunggu Konfirmasi', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
             <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
           ))}
         </div>
@@ -576,16 +581,16 @@ function OrdersContent() {
             </div>
           ) : (
             filteredOrders.map((o) => {
-              const statusBg = o.status === 'Selesai' ? 'bg-emerald-50 border-emerald-200' : o.status === 'Diproses' ? 'bg-blue-50 border-blue-200' : 'bg-amber-50 border-amber-200';
-              const statusText = o.status === 'Selesai' ? 'text-emerald-700' : o.status === 'Diproses' ? 'text-blue-700' : 'text-amber-700';
-              const statusDot = o.status === 'Selesai' ? 'bg-emerald-500' : o.status === 'Diproses' ? 'bg-blue-500 animate-pulse' : 'bg-amber-500 animate-pulse';
+              const statusBg = o.status === 'Selesai' ? 'bg-emerald-50 border-emerald-200' : o.status === 'Diproses' ? 'bg-blue-50 border-blue-200' : o.status === 'Menunggu Konfirmasi' ? 'bg-violet-50 border-violet-200' : 'bg-amber-50 border-amber-200';
+              const statusText = o.status === 'Selesai' ? 'text-emerald-700' : o.status === 'Diproses' ? 'text-blue-700' : o.status === 'Menunggu Konfirmasi' ? 'text-violet-700' : 'text-amber-700';
+              const statusDot = o.status === 'Selesai' ? 'bg-emerald-500' : o.status === 'Diproses' ? 'bg-blue-500 animate-pulse' : o.status === 'Menunggu Konfirmasi' ? 'bg-violet-500 animate-pulse' : 'bg-amber-500 animate-pulse';
               return (
-                <div key={o.id} className={`bg-white rounded-3xl border shadow-sm overflow-hidden transition hover:shadow-md ${o.status === 'Selesai' ? 'border-emerald-100' : o.status === 'Diproses' ? 'border-blue-100' : 'border-amber-100'}`}>
+                <div key={o.id} className={`bg-white rounded-3xl border shadow-sm overflow-hidden transition hover:shadow-md ${o.status === 'Selesai' ? 'border-emerald-100' : o.status === 'Diproses' ? 'border-blue-100' : o.status === 'Menunggu Konfirmasi' ? 'border-violet-100' : 'border-amber-100'}`}>
                   {/* Status banner */}
                   <div className={`px-4 py-2.5 flex items-center justify-between ${statusBg}`}>
                     <div className="flex items-center gap-2">
                       <span className={`w-2 h-2 rounded-full ${statusDot}`}></span>
-                      <span className={`text-[11px] font-black ${statusText}`}>{o.status}</span>
+                      <span className={`text-[11px] font-black ${statusText}`}>{o.status === 'Menunggu Konfirmasi' ? 'Menunggu Verifikasi Admin' : o.status}</span>
                     </div>
                     <span className="text-[10px] font-bold text-slate-500">#{o.id}</span>
                   </div>
@@ -596,10 +601,18 @@ function OrdersContent() {
                     </div>
                     <div className="flex items-center justify-between">
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-black inline-flex items-center gap-1 ${paymentBadgeClass(o.payment_method)}`}>
-                        {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                        {paymentIcon(o.payment_method)} {paymentLabel(o.payment_method)}
                       </span>
                       <span className="text-[10px] font-medium text-slate-400">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                     </div>
+                    {/* 💳 Info pesanan QR yang masih nunggu diverifikasi admin */}
+                    {o.status === 'Menunggu Konfirmasi' && (
+                      <div className="bg-violet-50/60 border border-violet-100 rounded-xl p-2.5">
+                        <p className="text-[10px] text-violet-700 font-bold leading-relaxed">
+                          💳 Pembayaran QR E-Wallet sedang dicek admin — struk pembelian otomatis muncul setelah dana kamu terverifikasi.
+                        </p>
+                      </div>
+                    )}
                     {!isPublicView && (
                     <div className="flex items-center gap-2 pt-1">
                       <button onClick={() => setViewingOrder(o)} className="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black hover:bg-slate-200 transition cursor-pointer">
@@ -640,7 +653,7 @@ function OrdersContent() {
                       <td className="px-6 py-4 font-black text-slate-900">#{o.id}</td>
                       <td className="px-6 py-4">
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
-                          {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                          {paymentIcon(o.payment_method)} {paymentLabel(o.payment_method)}
                         </span>
                       </td>
                       <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
@@ -727,7 +740,7 @@ function OrdersContent() {
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
                   <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
-                    {paymentIcon(viewingOrder.payment_method)} {(viewingOrder.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                    {paymentIcon(viewingOrder.payment_method)} {paymentLabel(viewingOrder.payment_method)}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">

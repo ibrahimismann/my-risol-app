@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
-import { showLocalNotification } from '@/Lib/notification-client';
+import { showLocalNotification, subscribeToPush, isPushSubscribed, getNotificationPermission, isPushSupported } from '@/Lib/notification-client';
 import { subscribeToOrderRealtime } from '@/Lib/realtime';
 
 
@@ -59,6 +59,10 @@ export default function Home() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  // 🔔 Banner ajiban aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
+  // LAYAR HP walau Chrome ditutup: user harus subscribe push sekali saja.
+  const [showPushBanner, setShowPushBanner] = useState(false);
+  const [pushActivating, setPushActivating] = useState(false);
   const router = useRouter();
 
 
@@ -111,6 +115,47 @@ export default function Home() {
       localStorage.removeItem('just_logged_in');
     }
   }, []);
+
+  // 🔔 Cek apakah perlu nampilin banner aktivasi notifikasi:
+  // - user sudah login (punya nomor HP)
+  // - izin notifikasi belum dimintakan (default) ATAU sudah granted tapi belum subscribe
+  // - user belum menutup banner secara permanen
+  useEffect(() => {
+    if (!isMounted || !userSession?.phone) return;
+    if (localStorage.getItem('push_banner_dismissed') === '1') return;
+    if (!isPushSupported()) return;
+
+    const check = async () => {
+      const permission = getNotificationPermission();
+      if (permission === 'default') {
+        setShowPushBanner(true);
+      } else if (permission === 'granted') {
+        const subscribed = await isPushSubscribed();
+        setShowPushBanner(!subscribed);
+      }
+    };
+    check();
+  }, [isMounted, userSession?.phone]);
+
+  // 🔔 Aktifkan notifikasi dari banner — setelah ini notif status pesanan
+  // bakal muncul di lock screen HP walau aplikasi/Chrome sedang ditutup.
+  const activatePushFromBanner = async () => {
+    if (!userSession?.phone || pushActivating) return;
+    setPushActivating(true);
+    const result = await subscribeToPush(userSession.phone);
+    setPushActivating(false);
+    if (result.ok) {
+      setShowPushBanner(false);
+      showToast('Notifikasi HP aktif! Kami kabari langsung saat status pesanan berubah 🔔');
+    } else {
+      showToast(result.error || 'Gagal mengaktifkan notifikasi');
+    }
+  };
+
+  const dismissPushBanner = () => {
+    setShowPushBanner(false);
+    try { localStorage.setItem('push_banner_dismissed', '1'); } catch {}
+  };
 
   // Tutup dropdown notifikasi kalau klik/tap di luar — harus mendukung sentuhan (mobile)
   useEffect(() => {
@@ -863,6 +908,34 @@ export default function Home() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🔔 BANNER AKTIVASI NOTIFIKASI HP — kunci agar notif muncul di layar HP
+          walau Chrome ditutup: butuh subscribe push sekali oleh user */}
+      {showPushBanner && (
+        <div className="mx-3 sm:mx-6 md:px-12 mt-3">
+          <div className="max-w-7xl mx-auto bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl px-4 sm:px-5 py-3.5 flex items-center gap-3 shadow-lg border border-white/10">
+            <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5">
+                <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+              </svg>
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-black leading-snug">Aktifkan Notifikasi Pesanan 🔔</p>
+              <p className="text-[10px] text-white/70 font-medium leading-relaxed mt-0.5">
+                Notif langsung muncul di layar HP kamu saat status pesanan berubah — walau aplikasi sedang ditutup.
+              </p>
+            </div>
+            <button
+              onClick={activatePushFromBanner}
+              disabled={pushActivating}
+              className="bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              {pushActivating ? 'Mengaktifkan...' : 'Aktifkan'}
+            </button>
+            <button onClick={dismissPushBanner} aria-label="Tutup banner notifikasi" className="text-white/40 hover:text-white text-sm font-black cursor-pointer shrink-0 p-1">✕</button>
           </div>
         </div>
       )}

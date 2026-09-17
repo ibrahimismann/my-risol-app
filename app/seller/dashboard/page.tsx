@@ -27,6 +27,7 @@ interface Order {
   payment_method: string;
   total_price: number;
   status: string;
+  payment_verified?: boolean;
   created_at: string;
   shipping_option?: string | null; // 'pickup' | 'delivery'
   products?: Array<{
@@ -38,8 +39,8 @@ interface Order {
 }
 
 type Tab = 'overview' | 'products' | 'orders' | 'customers' | 'settings';
-type StatusFilter = 'Semua' | 'Pending' | 'Diproses' | 'Selesai';
-type PaymentFilter = 'Semua' | 'COD' | 'QRIS';
+type StatusFilter = 'Semua' | 'Menunggu Konfirmasi' | 'Pending' | 'Diproses' | 'Selesai';
+type PaymentFilter = 'Semua' | 'COD' | 'QREWALLET';
 
 const EMPTY_PRODUCT_FORM = {
   name: '',
@@ -491,7 +492,7 @@ export default function SellerDashboardPage() {
     // Explicitly select field products (jsonb) agar tersedia saat admin membuka modal detail.
     const { data, error } = await supabase
       .from('orders')
-      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, created_at, products, shipping_option')
+      .select('id, buyer_name, email, phone, address, payment_method, total_price, status, payment_verified, created_at, products, shipping_option')
       .order('created_at', { ascending: false });
     if (error) {
       showToast('Gagal memuat data pesanan dari database');
@@ -646,6 +647,61 @@ export default function SellerDashboardPage() {
     if (depletedProducts.length > 0) {
       showToast(`Stok "${depletedProducts.join('", "')}" habis! Produk otomatis ditandai "Habis".`);
     }
+  };  // 💳 VERIFIKASI PEMBAYARAN QR E-WALLET — dipanggil admin setelah cek dana masuk.
+  // Tandai payment_verified = true + status jadi "Diproses", lalu kirim email
+  // konfirmasi & push notification ke HP pembeli (muncul walau Chrome ditutup).
+  const verifyQrPayment = async (order: Order) => {
+    const numericId = Number(order.id);
+    if (isNaN(numericId)) return;
+
+    setUpdatingOrderId(numericId);
+    const { error } = await supabase
+      .from('orders')
+      .update({ payment_verified: true, status: 'Diproses' })
+      .eq('id', numericId);
+
+    if (error) {
+      showToast('Gagal memverifikasi pembayaran');
+    } else {
+      setOrders((prev) => prev.map((o) => (o.id === numericId ? { ...o, payment_verified: true, status: 'Diproses' } : o)));
+      showToast(`Pembayaran QR #ORD-${numericId} terverifikasi! Pesanan langsung diproses.`);
+
+      // 🔔 Notifikasi lonceng user (localStorage perangkat admin tidak relevan,
+      // yang penting push & email di bawah sampai ke pembeli)
+
+      // 📧 Email konfirmasi "Pesanan Diterima" — pembayaran sudah terverifikasi
+      if (order.email) {
+        fetch('/api/send-order-confirmation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: order.buyer_name,
+            email: order.email,
+            orderId: numericId,
+            totalPrice: order.total_price,
+            paymentMethod: 'QR E-Wallet',
+            address: order.address,
+            shippingOption: order.shipping_option || null,
+          }),
+        }).catch(() => {});
+      }
+
+      // 🔔 Push notification ke layar HP pembeli (lock screen, walau browser ditutup)
+      if (order.phone) {
+        fetch('/api/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userKey: order.phone,
+            title: `Pembayaran QR E-Wallet #ORD-${numericId} terverifikasi!`,
+            body: 'Pesanan kamu langsung diproses oleh dapur kami. Pantau statusnya di sini ya!',
+            url: `/orders?orderId=${numericId}`,
+            tag: `order-${numericId}-Diproses`,
+          }),
+        }).catch(() => {});
+      }
+    }
+    setUpdatingOrderId(null);
   };
 
   const updateOrderStatus = async (id: number | string, newStatus: string) => {
@@ -960,7 +1016,7 @@ export default function SellerDashboardPage() {
   const filteredOrders = useMemo(() => {
     return dateFilteredOrders.filter((o) => {
       const matchStatus = statusFilter === 'Semua' || o.status === statusFilter;
-      const matchPayment = paymentFilter === 'Semua' || (o.payment_method || '').toUpperCase().includes(paymentFilter);
+      const matchPayment = paymentFilter === 'Semua' || (paymentFilter === 'QREWALLET' ? (o.payment_method || '').toUpperCase().includes('QR') : (o.payment_method || '').toUpperCase().includes(paymentFilter));
       const q = orderSearch.toLowerCase();
       const matchSearch = !q || o.buyer_name?.toLowerCase().includes(q) || o.phone?.toLowerCase().includes(q) || String(o.id).includes(q);
       return matchStatus && matchPayment && matchSearch;
@@ -1005,15 +1061,17 @@ export default function SellerDashboardPage() {
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
+    // 🟣 Pesanan QR E-Wallet yang masih nunggu admin verifikasi pembayaran
+    const awaitingVerification = orders.filter((o) => o.status === 'Menunggu Konfirmasi' && !o.payment_verified).length;
     const avgOrder = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
 
-    // 💳 Rincian berdasarkan metode pembayaran
-    const codOrders = orders.filter((o) => !(o.payment_method || '').toUpperCase().includes('QRIS'));
-    const qrisOrders = orders.filter((o) => (o.payment_method || '').toUpperCase().includes('QRIS'));
+    // 💳 Rincian berdasarkan metode pembayaran (QR E-Wallet = metode QR)
+    const codOrders = orders.filter((o) => !(o.payment_method || '').toUpperCase().includes('QR'));
+    const qrOrders = orders.filter((o) => (o.payment_method || '').toUpperCase().includes('QR'));
     const codCount = codOrders.length;
-    const qrisCount = qrisOrders.length;
+    const qrCount = qrOrders.length;
     const codRevenue = codOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
-    const qrisRevenue = qrisOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+    const qrRevenue = qrOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
 
     const today = new Date();
     const last7Days = Array.from({ length: 7 }).map((_, i) => {
@@ -1049,7 +1107,7 @@ export default function SellerDashboardPage() {
     // 🚫 Out of stock products
     const outOfStockProducts = products.filter((p) => (p.stock ?? 999) === 0);
 
-    return { totalOrders, totalRevenue, pending, processing, done, avgOrder, revenueByDay, maxRevenue, codCount, qrisCount, codRevenue, qrisRevenue, topProducts, lowStockProducts, outOfStockProducts };
+    return { totalOrders, totalRevenue, pending, processing, done, awaitingVerification, avgOrder, revenueByDay, maxRevenue, codCount, qrCount, codRevenue, qrRevenue, topProducts, lowStockProducts, outOfStockProducts };
   }, [orders, products]);
 
   // ============= CUSTOMERS (derived from orders) =============
@@ -1116,17 +1174,21 @@ export default function SellerDashboardPage() {
   const statusBadgeClass = (status: string) => {
     if (status === 'Selesai') return 'bg-emerald-50 text-emerald-600 border border-emerald-100';
     if (status === 'Diproses') return 'bg-blue-50 text-blue-600 border border-blue-100';
+    if (status === 'Menunggu Konfirmasi') return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-amber-50 text-amber-600 border border-amber-100';
   };
 
+  // 💳 Badge pembayaran — label "QR E-Wallet" untuk metode QR
   const paymentBadgeClass = (method: string) => {
-    if ((method || '').toUpperCase().includes('QRIS')) return 'bg-violet-50 text-violet-600 border border-violet-100';
+    if ((method || '').toUpperCase().includes('QR')) return 'bg-violet-50 text-violet-600 border border-violet-100';
     return 'bg-sky-50 text-sky-600 border border-sky-100';
   };
 
+  const paymentLabel = (method: string) => ((method || '').toUpperCase().includes('QR') ? 'QR E-Wallet' : 'COD');
+
   const paymentIcon = (method: string) => {
-    const isQris = ((method || '').toUpperCase().includes('QRIS'));
-    return isQris ? (
+    const isQr = ((method || '').toUpperCase().includes('QR'));
+    return isQr ? (
       <span className="w-4 h-4 rounded bg-orange-500 text-white flex items-center justify-center shrink-0">
         <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/>
@@ -1603,9 +1665,9 @@ export default function SellerDashboardPage() {
                       </svg>
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-black text-violet-700">QRIS</p>
-                      <p className="text-lg font-black text-slate-900">{stats.qrisCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
-                      <p className="text-[11px] font-bold text-violet-600">Rp {stats.qrisRevenue.toLocaleString('id-ID')}</p>
+                      <p className="text-xs font-black text-violet-700">QR E-Wallet</p>
+                      <p className="text-lg font-black text-slate-900">{stats.qrCount} <span className="text-xs font-bold text-slate-400">pesanan</span></p>
+                      <p className="text-[11px] font-bold text-violet-600">Rp {stats.qrRevenue.toLocaleString('id-ID')}</p>
                     </div>
                   </div>
                 </div>
@@ -1971,7 +2033,7 @@ export default function SellerDashboardPage() {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  {(['Semua', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
+                  {(['Semua', 'Menunggu Konfirmasi', 'Pending', 'Diproses', 'Selesai'] as StatusFilter[]).map((s) => (
                     <button key={s} onClick={() => setStatusFilter(s)} className={`px-4 py-2 rounded-xl text-xs font-black whitespace-nowrap transition cursor-pointer ${statusFilter === s ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>{s}</button>
                   ))}
                 </div>
@@ -1984,7 +2046,7 @@ export default function SellerDashboardPage() {
 
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mr-1">Metode Bayar:</span>
-                {(['Semua', 'COD', 'QRIS'] as PaymentFilter[]).map((p) => (
+                {(['Semua', 'COD', 'QREWALLET'] as PaymentFilter[]).map((p) => (
                   <button key={p} onClick={() => setPaymentFilter(p)} className={`px-3.5 py-1.5 rounded-lg text-[10px] font-black whitespace-nowrap transition cursor-pointer ${paymentFilter === p ? 'bg-orange-600 text-white' : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-50'}`}>
                     {p === 'COD' ? (
                       <span className="inline-flex items-center gap-1.5">
@@ -1993,12 +2055,12 @@ export default function SellerDashboardPage() {
                         </span>
                         COD
                       </span>
-                    ) : p === 'QRIS' ? (
+                    ) : p === 'QREWALLET' ? (
                       <span className="inline-flex items-center gap-1.5">
                         <span className="w-3.5 h-3.5 rounded bg-orange-500 text-white flex items-center justify-center">
                           <svg className="w-2 h-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
                         </span>
-                        QRIS
+                        QR E-Wallet
                       </span>
                     ) : p}
                   </button>
@@ -2057,13 +2119,24 @@ export default function SellerDashboardPage() {
                             <td className="px-6 py-4 text-slate-500 font-medium max-w-[220px]"><span className="block truncate" title={o.address || '-'}>{o.address || '-'}</span></td>
                             <td className="px-6 py-4">
                               <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
-                                {paymentIcon(o.payment_method)} {(o.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                                {paymentIcon(o.payment_method)} {paymentLabel(o.payment_method)}
                               </span>
                             </td>
                             <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
                             <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</td>
                             <td className="px-6 py-4">
                               <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${statusBadgeClass(o.status)}`}>{o.status}</span>
+                              {/* 💳 Tombol verifikasi pembayaran QR E-Wallet — muncul hanya untuk pesanan QR yang belum diverifikasi */}
+                              {(o.payment_method || '').toUpperCase().includes('QR') && !o.payment_verified && o.status === 'Menunggu Konfirmasi' && (
+                                <button
+                                  onClick={() => verifyQrPayment(o)}
+                                  disabled={updatingOrderId === o.id}
+                                  className="ml-1.5 mt-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-violet-600 text-white hover:bg-violet-700 transition disabled:opacity-50 cursor-pointer whitespace-nowrap inline-flex"
+                                  title="Tandai pembayaran QR sudah diterima — pesanan langsung diproses & pembeli dapat notifikasi"
+                                >
+                                  {updatingOrderId === o.id ? 'Memverifikasi...' : '✓ Verifikasi Bayar'}
+                                </button>
+                              )}
                             </td>
                             <td className="px-6 py-4">
                               <div className="flex items-center gap-2">
@@ -2463,7 +2536,7 @@ export default function SellerDashboardPage() {
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Metode Bayar</p>
                   <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-[10px] font-black ${paymentBadgeClass(viewingOrder.payment_method)}`}>
-                    {paymentIcon(viewingOrder.payment_method)} {(viewingOrder.payment_method || '').toUpperCase().includes('QRIS') ? 'QRIS' : 'COD'}
+                    {paymentIcon(viewingOrder.payment_method)} {paymentLabel(viewingOrder.payment_method)}
                   </span>
                 </div>
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
@@ -2476,6 +2549,17 @@ export default function SellerDashboardPage() {
                 <p className="text-xs font-black text-slate-700">Total Pembayaran</p>
                 <p className="text-lg font-black text-orange-600">Rp {Number(viewingOrder.total_price).toLocaleString('id-ID')}</p>
               </div>
+
+              {/* 💳 Verifikasi pembayaran QR E-Wallet di modal detail */}
+              {(viewingOrder.payment_method || '').toUpperCase().includes('QR') && !viewingOrder.payment_verified && viewingOrder.status === 'Menunggu Konfirmasi' && (
+                <button
+                  onClick={() => { verifyQrPayment(viewingOrder); setViewingOrder({ ...viewingOrder, payment_verified: true, status: 'Diproses' }); }}
+                  disabled={updatingOrderId === viewingOrder.id}
+                  className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black uppercase tracking-wider transition disabled:opacity-50 cursor-pointer"
+                >
+                  {updatingOrderId === viewingOrder.id ? 'Memverifikasi...' : '✓ Verifikasi Pembayaran Sudah Diterima'}
+                </button>
+              )}
 
               <div>
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">Ubah Status</p>

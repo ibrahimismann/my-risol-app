@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
                                 </td>
                                 <td style="padding-left:14px;">
                                   <p style="margin:0;color:#1e293b;font-size:13px;font-weight:800;">Pesan & Lacak</p>
-                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Pilih metode pembayaran COD atau QRIS, kemudian pantau status pesanan Anda secara berkala.</p>
+                                  <p style="margin:4px 0 0;color:#64748b;font-size:12px;line-height:1.5;">Pilih metode pembayaran COD atau QR E-Wallet, kemudian pantau status pesanan Anda secara berkala.</p>
                                 </td>
                               </tr>
                             </table>
