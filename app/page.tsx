@@ -222,16 +222,18 @@ export default function Home() {
     try { localStorage.setItem('push_banner_dismissed', '1'); } catch {}
   };
 
-  // Tutup dropdown notifikasi kalau klik/tap di luar — harus mendukung sentuhan (mobile)
+  // Tutup dropdown notifikasi & profil kalau klik/tap di luar — harus
+  // mendukung sentuhan (mobile). Satu handler untuk semua dropdown navbar.
   useEffect(() => {
-    if (!showNotifDropdown) return;
+    if (!showNotifDropdown && !showProfileDropdown) return;
     const handler = (e: Event) => {
       const target = e.target as HTMLElement;
       if (!target.closest('[data-notif-dropdown]')) setShowNotifDropdown(false);
+      if (!target.closest('[data-profile-dropdown]')) setShowProfileDropdown(false);
     };
     document.addEventListener('pointerdown', handler);
     return () => document.removeEventListener('pointerdown', handler);
-  }, [showNotifDropdown]);
+  }, [showNotifDropdown, showProfileDropdown]);
 
   // ⚡ Realtime status pesanan — deteksi perubahan status & buat notifikasi
   // Event realtime instan + backup polling 30 detik (jaga-jaga koneksi putus).
@@ -803,7 +805,7 @@ export default function Home() {
         <div className="flex items-center gap-1.5 sm:gap-3">
           {isMounted && (
             userSession ? (
-              <div className="relative">
+              <div className="relative" data-profile-dropdown>
                 <button 
                   onClick={() => setShowProfileDropdown(!showProfileDropdown)}
                   className="flex items-center gap-1.5 sm:gap-2 bg-slate-100/80 hover:bg-slate-200/80 border border-slate-200 px-2 sm:px-3 py-1.5 rounded-xl transition cursor-pointer"
@@ -818,7 +820,7 @@ export default function Home() {
                 </button>
 
                 {showProfileDropdown && (
-                  <div className="absolute right-0 mt-3 w-[calc(100vw-32px)] max-w-80 sm:w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 z-50">
+                  <div className="fixed inset-x-3 top-16 z-50 bg-white rounded-3xl shadow-2xl border border-slate-100 p-5 max-h-[calc(100dvh-80px)] overflow-y-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-3 sm:w-80 sm:max-w-[calc(100vw-48px)] sm:max-h-none">
                     <div className="border-b border-slate-100 pb-3 mb-3">
                       <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Akun Masuk</p>
                       <p className="text-sm font-black text-slate-900 mt-0.5">{userSession.name}</p>
@@ -899,7 +901,7 @@ export default function Home() {
               </button>
 
               {showNotifDropdown && (
-                <div className="absolute right-0 mt-3 w-[calc(100vw-24px)] sm:w-80 bg-white rounded-3xl shadow-2xl border border-slate-100 z-50 overflow-hidden max-w-[360px]">
+                <div className="fixed inset-x-3 top-16 z-50 bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-3 sm:w-80 sm:max-w-[calc(100vw-48px)]">
                   <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                     <h4 className="font-black text-slate-900 text-xs">Notifikasi Pesanan</h4>
                     <Link href="/orders" onClick={() => setShowNotifDropdown(false)} className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">Lihat Semua</Link>
