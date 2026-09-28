@@ -521,7 +521,7 @@ export default function ProfilePage() {
                   Isi alamat dengan LENGKAP: nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan, kota/kabupaten, dan provinsi.
                 </p>
                 <p className="text-[10px] text-amber-600/80 font-medium mt-1 leading-relaxed">
-                  Alamat lengkap diperlukan untuk menghitung estimasi ongkir secara akurat berdasarkan jarak dari toko kami di Jakarta.
+                  Alamat lengkap memudahkan kurir kami mengantar pesanan sampai tepat ke depan pintu tanpa salah alamat.
                 </p>
               </div>
             </div>
