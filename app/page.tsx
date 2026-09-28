@@ -1873,7 +1873,10 @@ export default function Home() {
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{cart.length} {cart.length === 1 ? 'item' : 'items'}</p>
                   </div>
                 </div>
-                {cart.length > 0 && (
+                {/* Tombol kosongkan cuma relevan kalau ada ≥2 varian menu di
+                    keranjang — kalau user cuma pilih satu varian (mis. risol
+                    mayo ×5), hapus satuan via ikon tempah cukup. */}
+                {cart.length > 1 && (
                   <button
                     onClick={() => setShowClearCartConfirm(true)}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-50 text-red-500 hover:bg-red-100 border border-red-100 text-[10px] font-black uppercase tracking-wider transition cursor-pointer"
