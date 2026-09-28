@@ -148,9 +148,20 @@ export default function Home() {
       return;
     }
 
-    // 👥 Untuk pengunjung lainnya (user lama & tamu): banner tetap ditawari
-    // selama belum subscribe dan belum pernah menekan "Tidak" — sesuai
-    // perilaku lama supaya tidak ada fitur yang hilang.
+    // 🚪 Tamu / sudah logout: banner TIDAK ditawari sama sekali. Notifikasi
+    // status pesanan relevannya buat akun yang punya nomor HP, jadi
+    // penawaran aktivasi cukup dilakukan selagi user login (banner atau
+    // halaman profil). Begitu logout, banner langsung hilang.
+    if (!userSession) {
+      setShowPushBanner(false);
+      setPushBlocked(false);
+      setPushUnsupported(false);
+      return;
+    }
+
+    // 👤 User login: banner tetap ditawari selama belum subscribe dan belum
+    // pernah menekan "Tidak" — sesuai perilaku lama supaya penawaran tidak
+    // hilang diam-diam.
     if (dismissed) return;
     if (!supported || permission === 'unsupported') {
       setPushUnsupported(true);
