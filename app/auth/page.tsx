@@ -154,6 +154,14 @@ export default function AuthPage() {
 
         setSuccessMsg('Registrasi berhasil! Nama dan email sudah otomatis terisi, tinggal masukkan password Anda untuk masuk.');
         setIsLogin(true);
+        // 🔔 Penanda user BARU: banner "Aktifkan Notifikasi" (Nyalakan / Tidak)
+        // boleh muncul SEKALI saja setelah login pertama user ini. Flag-nya
+        // dihapus di beranda begitu banner sempat ditawari — jadi login ulang
+        // berikutnya (user sudah terdaftar) tidak ditawari banner lagi.
+        try {
+          localStorage.setItem('just_registered_notif', '1');
+          localStorage.removeItem('push_banner_dismissed');
+        } catch {}
         // 🔑 Nama & email SENGAJA TIDAK dikosongkan di sini, supaya otomatis
         // terisi di form login sesuai data yang baru saja diisi user.
         // Hanya password yang dikosongkan karena perlu diketik ulang demi keamanan.

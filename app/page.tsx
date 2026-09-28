@@ -62,6 +62,8 @@ export default function Home() {
   // 🔔 Banner ajaib aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
   // LAYAR HP walau Chrome ditutup: user harus subscribe push sekali saja.
   const [showPushBanner, setShowPushBanner] = useState(false);
+  const [pushBlocked, setPushBlocked] = useState(false);
+  const [pushUnsupported, setPushUnsupported] = useState(false);
   const [pushActivating, setPushActivating] = useState(false);
   const router = useRouter();
 
@@ -117,24 +119,63 @@ export default function Home() {
   }, []);
 
   // 🔔 Cek apakah perlu nampilin banner aktivasi notifikasi.
-  // Muncul untuk SEMUA pengunjung baru (login maupun tamu), di mobile & desktop:
-  // - izin notifikasi belum dimintakan (default) ATAU sudah granted tapi belum subscribe
-  // - user belum menutup banner secara permanen
+  // ATURAN: banner TIDAK BOLEH hilang diam-diam. Semua kondisi ditampilkan
+  // dengan pesan yang jelas, KECALI user memang sudah subscribe (notif aktif)
+  // atau menekan "Tidak" secara sadar.
   useEffect(() => {
     if (!isMounted) return;
-    if (localStorage.getItem('push_banner_dismissed') === '1') return;
-    if (!isPushSupported()) return;
+    const dismissed = localStorage.getItem('push_banner_dismissed') === '1';
+    const supported = isPushSupported();
+    const permission = getNotificationPermission();
 
-    const check = async () => {
-      const permission = getNotificationPermission();
-      if (permission === 'default' || permission === 'unsupported') {
-        setShowPushBanner(true);
-      } else if (permission === 'granted') {
-        const subscribed = await isPushSubscribed();
-        setShowPushBanner(!subscribed);
+    // Diagnostik saat testing — buka DevTools console untuk lihat kenapa
+    // banner muncul/tidak (mis. permission denied oleh test sebelumnya).
+    const justRegistered = localStorage.getItem('just_registered_notif') === '1';
+    console.info('[notif-banner]', { loggedIn: Boolean(userSession), justRegistered, dismissed, supported, permission });
+
+    // 🎯 User BARU yang baru selesai registrasi: banner ditawari sekali di
+    // percakapan pertama setelah login, walau dia sebelumnya pernah menekan
+    // "Tidak" di masa lalu — supaya penawaran aktivasi tidak pernah terlewat.
+    if (justRegistered) {
+      try { localStorage.removeItem('just_registered_notif'); } catch {}
+      if (!userSession) {
+        setShowPushBanner(false);
+        setPushBlocked(false);
+        setPushUnsupported(false);
+        return;
       }
-    };
-    check();
+      setShowPushBanner(true);
+      return;
+    }
+
+    // 👥 Untuk pengunjung lainnya (user lama & tamu): banner tetap ditawari
+    // selama belum subscribe dan belum pernah menekan "Tidak" — sesuai
+    // perilaku lama supaya tidak ada fitur yang hilang.
+    if (dismissed) return;
+    if (!supported || permission === 'unsupported') {
+      setPushUnsupported(true);
+      setPushBlocked(false);
+      setShowPushBanner(true);
+      return;
+    }
+    if (permission === 'denied') {
+      setPushBlocked(true);
+      setPushUnsupported(false);
+      setShowPushBanner(true);
+      return;
+    }
+    if (permission === 'default') {
+      setPushBlocked(false);
+      setPushUnsupported(false);
+      setShowPushBanner(true);
+      return;
+    }
+    // permission === 'granted' → banner cuma muncul kalau belum subscribe.
+    isPushSubscribed().then((subscribed) => {
+      setPushBlocked(false);
+      setPushUnsupported(false);
+      setShowPushBanner(!subscribed);
+    });
   }, [isMounted, userSession?.phone]);
 
   // 🔔 Aktifkan notifikasi dari banner — setelah ini notif status pesanan
@@ -161,6 +202,19 @@ export default function Home() {
     } else {
       showToast(result.error || 'Gagal mengaktifkan notifikasi');
     }
+  };
+
+  // 🧭 Aksi tombol banner: izin masih normal → langsung subscribe sekali klik;
+  // izin terblokir → arahkan ke tutorial "cara mengizinkan notifikasi" per
+  // browser yang ada di halaman profil (tidak ada cara langsung kalau izin
+  // sudah denied oleh browser).
+  const handleBannerAction = () => {
+    if (pushBlocked) {
+      setShowPushBanner(false);
+      router.push('/profile#notifikasi');
+      return;
+    }
+    activatePushFromBanner();
   };
 
   const dismissPushBanner = () => {
@@ -974,26 +1028,72 @@ export default function Home() {
           walau Chrome ditutup: butuh subscribe push sekali oleh user */}
       {showPushBanner && (
         <div className="mx-3 sm:mx-6 md:px-12 mt-3">
-          <div className="max-w-7xl mx-auto bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl px-4 sm:px-5 py-3.5 flex items-center gap-3 shadow-lg border border-white/10">
-            <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5">
-                <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
-              </svg>
+          <div className={`max-w-7xl mx-auto text-white rounded-2xl px-4 sm:px-5 py-3.5 shadow-lg border ${
+            pushBlocked
+              ? 'bg-gradient-to-r from-amber-600 to-amber-500 border-amber-400/40'
+              : pushUnsupported
+              ? 'bg-gradient-to-r from-slate-700 to-slate-600 border-white/10'
+              : 'bg-gradient-to-r from-slate-900 to-slate-800 border-white/10'
+          }`}>
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-orange-500 flex items-center justify-center shrink-0 shadow-md shadow-orange-500/30">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5">
+                  <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
+                </svg>
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-black leading-snug">
+                  {pushBlocked
+                    ? 'Izin Notifikasi Terblokir'
+                    : pushUnsupported
+                    ? 'Notifikasi Belum Didukung Browser Ini'
+                    : 'Aktifkan Notifikasi Pesanan'}
+                </p>
+                <p className="text-[10px] text-white/70 font-medium leading-relaxed mt-0.5">
+                  {pushBlocked
+                    ? 'Notif pesanan tidak bisa aktif karena izinnya diblokir sebelumnya. Ketuk ikon gembok/gear di address bar → Notifikasi → Izinkan, lalu muat ulang halaman.'
+                    : pushUnsupported
+                    ? 'Browser ini belum mendukung push notification. Pakai Chrome (Android/desktop), atau di iPhone: Safari → Share → Add to Home Screen, lalu buka dari homescreen.'
+                    : 'Notif langsung muncul di layar HP & desktop kamu saat status pesanan berubah — walau aplikasi sedang ditutup.'}
+                </p>
+              </div>
+              {/* Tombol inline — desktop */}
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                {!pushUnsupported && (
+                  <button
+                    onClick={handleBannerAction}
+                    disabled={pushActivating}
+                    className="bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    {pushActivating ? 'Mengaktifkan...' : pushBlocked ? 'Cara Aktifkan' : 'Nyalakan'}
+                  </button>
+                )}
+                <button
+                  onClick={dismissPushBanner}
+                  className="bg-white/10 hover:bg-white/20 text-white/80 text-[10px] font-black uppercase tracking-wider px-3.5 py-2.5 rounded-xl transition cursor-pointer"
+                >
+                  {pushUnsupported || pushBlocked ? 'Tutup' : 'Tidak'}
+                </button>
+              </div>
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-black leading-snug">Aktifkan Notifikasi Pesanan</p>
-              <p className="text-[10px] text-white/70 font-medium leading-relaxed mt-0.5">
-                Notif langsung muncul di layar HP kamu saat status pesanan berubah — walau aplikasi sedang ditutup.
-              </p>
+            {/* Tombol full-width — mobile (mudah dijangkau jempol) */}
+            <div className="flex sm:hidden items-center gap-2 mt-3">
+              {!pushUnsupported && (
+                <button
+                  onClick={handleBannerAction}
+                  disabled={pushActivating}
+                  className="flex-1 bg-orange-600 active:bg-orange-700 text-white text-[11px] font-black uppercase tracking-wider py-3 rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
+                >
+                  {pushActivating ? 'Mengaktifkan...' : pushBlocked ? 'Cara Aktifkan' : 'Nyalakan'}
+                </button>
+              )}
+              <button
+                onClick={dismissPushBanner}
+                className="flex-1 bg-white/10 active:bg-white/20 text-white/80 text-[11px] font-black uppercase tracking-wider py-3 rounded-xl transition cursor-pointer"
+              >
+                {pushUnsupported || pushBlocked ? 'Tutup' : 'Tidak'}
+              </button>
             </div>
-            <button
-              onClick={activatePushFromBanner}
-              disabled={pushActivating}
-              className="bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-black uppercase tracking-wider px-4 py-2.5 rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer shrink-0"
-            >
-              {pushActivating ? 'Mengaktifkan...' : 'Aktifkan'}
-            </button>
-            <button onClick={dismissPushBanner} aria-label="Tutup banner notifikasi" className="text-white/40 hover:text-white cursor-pointer shrink-0 p-1"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg></button>
           </div>
         </div>
       )}

@@ -1,6 +1,6 @@
 // app/profile/page.tsx
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   isPushSupported,
@@ -9,6 +9,202 @@ import {
   unsubscribeFromPush,
   getNotificationPermission,
 } from '@/Lib/notification-client';
+import {
+  TUTORIALS,
+  TUTORIAL_ORDER,
+  type BrowserId,
+} from '@/Lib/browser-tutorial';
+
+// ============================================================
+// Tutorial interaktif "cara mengizinkan notifikasi".
+// - User memilih dulu browser/aplikasi yang dipakai (tidak ada
+//   auto-pilih), lalu langkah-langkahnya ditampilkan.
+// - Terbuka otomatis saat izin diblokir / gagal / browser tak didukung.
+// ============================================================
+function renderStepText(text: string) {
+  // Kata di antara ** … ** ditampilkan tebal (mis. **Izinkan**).
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={i} className="font-black text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
+function PermissionTutorial({
+  autoOpen,
+  onDismiss,
+}: {
+  autoOpen: boolean;
+  onDismiss: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // Belum ada pilihan di awal — user memilih sendiri versinya dulu.
+  const [selected, setSelected] = useState<BrowserId | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
+
+  // Saat terbuka otomatis, scroll supaya tutorial langsung terlihat.
+  useEffect(() => {
+    if (open && autoOpen) {
+      const timer = setTimeout(() => {
+        wrapRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+  }, [open, autoOpen]);
+
+  const t = selected ? TUTORIALS[selected] : null;
+
+  return (
+    <div ref={wrapRef} className="mt-4">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-2xl transition cursor-pointer"
+        aria-expanded={open}
+      >
+        <span className="flex items-center gap-2.5 text-left">
+          <span className="w-8 h-8 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="w-4 h-4 text-slate-600"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+          </span>
+          <span>
+            <span className="block text-[11px] sm:text-xs font-black text-slate-800">
+              Cara mengizinkan notifikasi
+            </span>
+            <span className="block text-[10px] text-slate-500 font-medium">
+              Panduan untuk semua browser & perangkat
+            </span>
+          </span>
+        </span>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={`w-4 h-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="mt-2 border border-slate-200 rounded-2xl overflow-hidden">
+          {/* Pemilih versi browser */}
+          <div className="px-4 pt-3 pb-3 bg-white border-b border-slate-100">
+            <p className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-2">
+              1. Pilih dulu aplikasi yang kamu pakai
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {TUTORIAL_ORDER.map((id) => (
+                <button
+                  key={id}
+                  onClick={() => setSelected(id)}
+                  className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold transition cursor-pointer ${
+                    selected === id
+                      ? 'bg-orange-600 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {TUTORIALS[id].chip}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Langkah-langkah — tampil setelah user memilih versi */}
+          {!selected || !t ? (
+            <div className="px-4 py-6 bg-slate-50 text-center">
+              <p className="text-[11px] text-slate-500 font-bold">
+                Pilih dulu browser / aplikasi yang kamu pakai di atas, nanti langkah-langkahnya muncul di sini.
+              </p>
+            </div>
+          ) : (
+          <div className="px-4 py-4 bg-slate-50">
+            <p className="text-xs font-black text-slate-800 mb-3 flex items-center gap-1.5">
+              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-800 text-white text-[9px] font-black shrink-0">
+                2
+              </span>
+              {t.name}
+            </p>
+            {t.intro && (
+              <p className="text-[11px] text-slate-600 font-medium leading-relaxed mb-3">
+                {t.intro}
+              </p>
+            )}
+            <ol className="space-y-2.5">
+              {t.steps.map((step, i) => (
+                <li key={i} className="flex items-start gap-2.5">
+                  <span className="w-5 h-5 rounded-full bg-orange-600 text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">
+                    {i + 1}
+                  </span>
+                  <span className="text-[11px] text-slate-700 font-medium leading-relaxed">
+                    {renderStepText(step)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {t.note && (
+              <div className="mt-3 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
+                <p className="text-[10px] text-amber-800 font-bold leading-relaxed flex items-start gap-1.5">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                  >
+                    <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+                    <path d="M9 18h6" />
+                    <path d="M10 22h4" />
+                  </svg>
+                  <span>{renderStepText(t.note)}</span>
+                </p>
+              </div>
+            )}
+            <p className="mt-3 text-[10px] text-slate-400 font-medium leading-relaxed">
+              Setelah izin diberikan, kembali ke sini dan tekan tombol aktifkan notifikasi lagi.
+            </p>
+          </div>
+          )}
+        </div>
+      )}
+
+      {autoOpen && open && (
+        <button
+          onClick={onDismiss}
+          className="mt-2 text-[10px] font-bold text-slate-400 hover:text-slate-600 underline underline-offset-2 cursor-pointer"
+        >
+          Sembunyikan tutorial ini
+        </button>
+      )}
+    </div>
+  );}
 
 // ============================================================
 // Kartu pengaturan Notifikasi HP (Web Push) di halaman profil.
@@ -16,18 +212,42 @@ import {
 // muncul di layar HP (lock screen), walau aplikasi tidak dibuka.
 // ============================================================
 function NotificationSettingsCard() {
+  const cardRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   const [supported, setSupported] = useState(true);
   const [subscribed, setSubscribed] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>('default');
   const [busy, setBusy] = useState(false);
+  const [highlighted, setHighlighted] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Tutorial "cara mengizinkan notifikasi" — muncul otomatis saat izin
+  // diblokir / gagal, atau bisa dibuka manual lewat tautan kecil.
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialDismissed, setTutorialDismissed] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     setSupported(isPushSupported());
     setPermission(getNotificationPermission());
     isPushSubscribed().then(setSubscribed);
+  }, []);
+
+  // Datang dari banner "Nyalakan" di beranda (/profile#notifikasi)?
+  // Scroll otomatis ke kartu ini + kasih highlight sekali biar langsung
+  // kelihatan mau di mana user harus menekan tombol nyalakan.
+  useEffect(() => {
+    if (window.location.hash !== '#notifikasi') return;
+    const timer = setTimeout(() => {
+      cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlighted(true);
+    }, 350);
+    // Pulse cukup beberapa detik saja, cukup untuk menarik perhatian.
+    const unhighlight = setTimeout(() => setHighlighted(false), 4500);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(unhighlight);
+    };
   }, []);
 
   const handleToggle = async () => {
@@ -37,7 +257,18 @@ function NotificationSettingsCard() {
     try {
       const session = localStorage.getItem('user_session');
       const parsed = session ? JSON.parse(session) : null;
-      const userKey = parsed?.phone || '';
+      let userKey: string = parsed?.phone || '';
+
+      // Tamu (belum login) punya kunci tamu sendiri — konsisten dengan banner
+      // beranda. Nanti saat login, subscription otomatis di-rebind ke nomor HP
+      // akunnya oleh halaman /auth.
+      if (!userKey) {
+        userKey = localStorage.getItem('guest_push_key') || '';
+        if (!userKey) {
+          userKey = `guest-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          try { localStorage.setItem('guest_push_key', userKey); } catch {}
+        }
+      }
 
       if (subscribed) {
         const ok = await unsubscribeFromPush(userKey);
@@ -59,6 +290,10 @@ function NotificationSettingsCard() {
           setFeedback({ type: 'ok', text: 'Notifikasi HP aktif! Coba cek layar HP kamu nanti.' });
         } else {
           setFeedback({ type: 'err', text: result.error || 'Gagal mengaktifkan notifikasi.' });
+          // Gagal (umumnya karena izin tidak diberikan) → tampilkan tutorial
+          // cara mengizinkan notifikasi yang cocok dengan browser user.
+          setShowTutorial(true);
+          setTutorialDismissed(false);
         }
       }
     } finally {
@@ -66,10 +301,26 @@ function NotificationSettingsCard() {
     }
   };
 
+  // Izin diblokir / browser tidak didukung → tutorial langsung terbuka otomatis.
+  useEffect(() => {
+    if (permission === 'denied' || !supported) {
+      setShowTutorial(true);
+      setTutorialDismissed(false);
+    }
+  }, [permission, supported]);
+
   if (!mounted) return null;
 
   return (
-    <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm mt-5 sm:mt-6">
+    <div
+      ref={cardRef}
+      id="notifikasi"
+      className={`bg-white p-5 sm:p-8 rounded-3xl shadow-sm mt-5 sm:mt-6 border-2 transition-all duration-500 ${
+        highlighted
+          ? 'border-orange-400 ring-4 ring-orange-200 animate-pulse'
+          : 'border-slate-100'
+      }`}
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-2xl bg-orange-50 flex items-center justify-center shrink-0">
@@ -109,14 +360,22 @@ function NotificationSettingsCard() {
       {supported && !subscribed && permission === 'denied' && (
         <div className="mt-4 p-3 bg-red-50 border border-red-100 rounded-xl">
           <p className="text-[11px] text-red-700 font-bold leading-relaxed">
-            Izin notifikasi diblokir. Buka pengaturan situs di browser HP (ikon gembok di address bar) → Notifikasi → Izinkan, lalu coba lagi.
+            Izin notifikasi diblokir. Ikuti tutorial di bawah sesuai browser kamu, lalu coba lagi.
           </p>
         </div>
       )}
 
       {supported && !subscribed && permission !== 'denied' && (
         <p className="mt-3 text-[10px] text-slate-400 font-medium">
-          Aktifkan untuk menerima pemberitahuan otomatis saat pesanan dikonfirmasi, diproses, dan diantar.
+          Aktifkan untuk menerima pemberitahuan otomatis saat pesanan dikonfirmasi, diproses, dan diantar.{' '}
+          {!showTutorial && (
+            <button
+              onClick={() => setShowTutorial(true)}
+              className="text-orange-600 font-bold underline underline-offset-2 cursor-pointer"
+            >
+              Lihat cara mengizinkan notifikasi
+            </button>
+          )}
         </p>
       )}
 
@@ -134,9 +393,19 @@ function NotificationSettingsCard() {
 
       {!supported && (
         <p className="mt-3 text-[10px] text-slate-400 font-medium leading-relaxed">
-          Browser ini belum mendukung push notification. Gunakan Chrome (Android) atau tambahkan aplikasi ini ke Home Screen via Safari di iPhone (Share → Add to Home Screen), lalu buka lagi.
+          Browser ini belum mendukung push notification. Ikuti tutorial di bawah ini untuk mengaktifkannya lewat Chrome (Android) atau Safari di iPhone.
         </p>
       )}
+
+      {/* Tutorial cara mengizinkan notifikasi — user pilih sendiri versi
+          browser/perangkatnya, langkahnya sesuai dokumentasi resmi. */}
+      <PermissionTutorial
+        autoOpen={showTutorial && !tutorialDismissed}
+        onDismiss={() => {
+          setShowTutorial(false);
+          setTutorialDismissed(true);
+        }}
+      />
     </div>
   );
 }
@@ -274,7 +543,7 @@ export default function ProfilePage() {
           </form>
         </div>
 
-      {/* 🔔 Pengaturan Notifikasi HP (Web Push) */}
+      {/* Pengaturan Notifikasi HP (Web Push) */}
       <NotificationSettingsCard />
       </main>
 
