@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     const { data: subs, error } = await admin
       .from('push_subscriptions')
       .select('id, endpoint, p256dh, auth')
-      .in('user_key', keys);
+      .in('user_key', keys); 
 
     if (error) {
       console.error('Failed to load push subscriptions:', error);

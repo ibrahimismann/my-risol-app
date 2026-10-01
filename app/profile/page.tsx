@@ -14,6 +14,8 @@ import {
   TUTORIAL_ORDER,
   type BrowserId,
 } from '@/Lib/browser-tutorial';
+import BottomNav from '@/components/BottomNav';
+import { useSessionGuard } from '@/Lib/session-guard';
 
 // ============================================================
 // Tutorial interaktif "cara mengizinkan notifikasi".
@@ -416,6 +418,10 @@ export default function ProfilePage() {
   const [address, setAddress] = useState('Jl. Raya Jajanan Pasar No. 45');
   const [successMessage, setSuccessMessage] = useState('');
 
+  // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
+  // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
+  useSessionGuard();
+
   useEffect(() => {
     // Ambil data dari localStorage jika ada
     const session = localStorage.getItem('user_session');
@@ -429,8 +435,15 @@ export default function ProfilePage() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    // 🔒 Email identitas akun SENGAJA tidak bisa diubah di halaman ini —
+    // dipertahankan dari sesi lama supaya kunci keranjang (cart_<email>)
+    // dan session guard tetap mengenali akun yang sama.
+    let email = '';
+    try {
+      email = JSON.parse(localStorage.getItem('user_session') || '{}').email || '';
+    } catch {}
     const updated = {
-      email: 'ki@gmail.com',
+      email,
       name,
       phone,
       address,
@@ -453,22 +466,18 @@ export default function ProfilePage() {
             <span className="sm:hidden">Profil</span>
           </h1>
         </Link>
-        <Link href="/" className="text-[10px] sm:text-xs font-bold text-slate-600 px-3 sm:px-4 py-1.5 sm:py-2 bg-slate-100 hover:bg-slate-200 rounded-xl">
-          <span className="hidden sm:inline">&larr; Kembali ke Beranda</span>
-          <span className="sm:hidden">&larr; Beranda</span>
+        <Link href="/" className="text-xs font-bold text-slate-600 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+          &larr; Beranda
         </Link>
       </nav>
 
       {/* Konten Utama */}
       <main className="max-w-xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12 flex-1">
-        <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-sm space-y-5 sm:space-y-6">
+        <div className="bg-white p-5 sm:p-8 rounded-2xl border border-slate-200/70 shadow-sm space-y-5 sm:space-y-6">
           <div className="border-b border-slate-100 pb-4 sm:pb-5">
-            <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3 py-1 rounded-full">
-              Halaman Profil
-            </span>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 mt-2">Edit Data Profil</h2>
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900">Edit Profil</h2>
             <p className="text-xs text-slate-500 mt-1 font-medium">
-              Ubah data diri Anda di bawah ini secara langsung.
+              Ubah data dirimu di bawah ini — tersimpan otomatis setelah disimpan.
             </p>
           </div>
 
@@ -489,7 +498,7 @@ export default function ProfilePage() {
                 value={name} 
                 onChange={(e) => setName(e.target.value)} 
                 required
-                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600"
+                className="w-full bg-slate-50 text-slate-900 font-bold text-sm px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition"
               />
             </div>
 
@@ -501,7 +510,7 @@ export default function ProfilePage() {
                 type="text" 
                 value={phone} 
                 onChange={(e) => setPhone(e.target.value)} 
-                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600"
+                className="w-full bg-slate-50 text-slate-900 font-bold text-sm px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition"
               />
             </div>
 
@@ -514,7 +523,7 @@ export default function ProfilePage() {
                 value={address} 
                 onChange={(e) => setAddress(e.target.value)} 
                 placeholder="Contoh: Jl. Sudirman No. 123, RT 01/RW 02, Kelurahan X, Kecamatan Y, Kota Z, Jawa Barat"
-                className="w-full bg-slate-50 text-slate-900 font-bold text-xs px-4 py-3 rounded-xl border border-slate-200 focus:outline-orange-600 resize-none"
+                className="w-full bg-slate-50 text-slate-900 font-bold text-sm px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition resize-none"
               />
               <div className="mt-2 p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
                 <p className="text-[10px] text-amber-700 font-bold leading-relaxed">
@@ -547,9 +556,12 @@ export default function ProfilePage() {
       <NotificationSettingsCard />
       </main>
 
-      <footer className="py-6 text-center text-slate-400 text-xs bg-white border-t border-slate-100">
+      <footer className="py-6 pb-24 lg:pb-6 text-center text-slate-400 text-xs bg-white border-t border-slate-100">
         &copy; 2026 RisolPro Indonesia
       </footer>
+
+      {/* 🧭 Bottom nav mobile — ikon Akun aktif (oren) di halaman ini */}
+      <BottomNav />
     </div>
   );
 }

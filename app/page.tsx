@@ -1,11 +1,14 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 import { showLocalNotification, subscribeToPush, isPushSubscribed, getNotificationPermission, isPushSupported } from '@/Lib/notification-client';
 import { subscribeToOrderRealtime } from '@/Lib/realtime';
+import { useSessionGuard } from '@/Lib/session-guard';
+import BottomNavBeranda from '@/components/BottomNavBeranda';
+import SplashScreen from '@/components/SplashScreen';
 
 
 interface Product {
@@ -57,6 +60,10 @@ export default function Home() {
     showToast('Review berhasil dikirim!');
   };
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // 🎬 Sapaan splash screen pasca regis/login — null = splash tidak tampil.
+  // `isNew` menentukan kalimatnya: user baru regis = "Selamat Datang di
+  // RisolPro Store", user terdaftar yang login ulang = "Selamat Datang Kembali".
+  const [splashGreeting, setSplashGreeting] = useState<{ name: string; isNew: boolean } | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   // 🔔 Banner ajaib aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
@@ -66,6 +73,10 @@ export default function Home() {
   const [pushUnsupported, setPushUnsupported] = useState(false);
   const [pushActivating, setPushActivating] = useState(false);
   const router = useRouter();
+
+  // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
+  // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
+  useSessionGuard();
 
 
   // 🔑 Kunci localStorage keranjang dibuat unik per akun (berdasarkan email),
@@ -110,11 +121,38 @@ export default function Home() {
       }
     }
 
-    // 👋 Ucapan selamat datang setelah user berhasil login (flag diset dari halaman /auth)
-    const justLoggedInName = localStorage.getItem('just_logged_in');
-    if (justLoggedInName) {
-      showToast(`Hi RisolFriend!, ${justLoggedInName}!`);
+    // 🛡️ Pemberitahuan "akun dihapus admin" — flag dipasang session guard di
+    // halaman mana pun sebelum memaksa logout (full reload) ke beranda ini.
+    if (sessionStorage.getItem('account_deleted_notice') === '1') {
+      sessionStorage.removeItem('account_deleted_notice');
+      showToast('Akun Anda telah dihapus admin. Silakan daftar kembali.');
+    }
+
+    // 🎬 Splash screen sapaan setelah user berhasil regis/login (flag diset
+    // dari halaman /auth) — menggantikan toast sapaan lama, tetap menyapa
+    // dengan nama user tapi tampil seperti splash screen aplikasi mobile.
+    // Flag berformat JSON { name, isNew }. String polos (sisa format lama)
+    // diperlakukan sebagai user lama supaya tetap kompatibel.
+    const rawSplashFlag = localStorage.getItem('just_logged_in');
+    if (rawSplashFlag) {
       localStorage.removeItem('just_logged_in');
+      let splashName = rawSplashFlag;
+      let splashIsNew = false;
+      try {
+        const parsed = JSON.parse(rawSplashFlag);
+        if (parsed && typeof parsed.name === 'string' && parsed.name.trim()) {
+          splashName = parsed.name;
+          splashIsNew = Boolean(parsed.isNew);
+        }
+      } catch {}
+      setSplashGreeting({ name: splashName, isNew: splashIsNew });
+    }
+
+    // 🛒 Tombol keranjang di bottom nav halaman lain mengarah ke sini —
+    // begitu beranda terbuka, drawer keranjang langsung ditampilkan.
+    if (sessionStorage.getItem('open_cart_on_load') === '1') {
+      sessionStorage.removeItem('open_cart_on_load');
+      setIsCartOpen(true);
     }
   }, []);
 
@@ -712,36 +750,7 @@ export default function Home() {
     showToast('Keranjang dikosongkan — stok produk dikembalikan.');
   };
 
-  // 🧲 FAB keranjang bisa digeser kiri/kanan — biar gak nutupin konten di layar kecil.
-  // Tap biasa = buka keranjang; drag > 12px = cuma pindah posisi (gak buka keranjang).
-  const [fabPos, setFabPos] = useState(0); // jarak dari kanan dalam px
   const [showClearCartConfirm, setShowClearCartConfirm] = useState(false);
-  const fabDrag = useRef({ active: false, moved: false, startX: 0, startPos: 0 });
-
-  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    fabDrag.current = { active: true, moved: false, startX: e.clientX, startPos: fabPos };
-  };
-
-  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (!fabDrag.current.active) return;
-    const dx = e.clientX - fabDrag.current.startX;
-    if (Math.abs(dx) > 12) fabDrag.current.moved = true;
-    const maxX = Math.max(0, (e.currentTarget?.ownerDocument?.defaultView?.innerWidth ?? 0) - 64);
-    setFabPos(Math.min(Math.max(fabDrag.current.startPos - dx, 0), Math.max(maxX, 0)));
-  };
-
-  const handleFabPointerEnd = () => {
-    fabDrag.current.active = false;
-  };
-
-  const handleFabClick = () => {
-    if (fabDrag.current.moved) {
-      // Barusan selesai drag — jangan buka keranjang
-      fabDrag.current.moved = false;
-      return;
-    }
-    setIsCartOpen(true);
-  };
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -763,6 +772,16 @@ export default function Home() {
     localStorage.setItem(notifKey, JSON.stringify(updated));
   };
 
+  // 🗑️ Hapus SATU notifikasi — keluarkan dari state lalu persist sisanya
+  // ke localStorage milik akun ini, biar tidak muncul lagi saat reload.
+  const deleteNotification = (id: string | number) => {
+    const updated = notifications.filter((n) => n.id !== id);
+    setNotifications(updated);
+    if (userSession?.phone) {
+      try { localStorage.setItem(`notifications_${userSession.phone}`, JSON.stringify(updated)); } catch {}
+    }
+  };
+
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
@@ -777,7 +796,15 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-orange-500 selection:text-white relative overflow-x-hidden">
       
-      {/* 🍞 TOAST NOTIFICATION */}
+      {/* 🎬 SPLASH SCREEN PASCA LOGIN + 🍞 TOAST NOTIFICATION */}
+      {splashGreeting && (
+        <SplashScreen
+          name={splashGreeting.name}
+          isNew={splashGreeting.isNew}
+          onDone={() => setSplashGreeting(null)}
+        />
+      )}
+
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30 animate-bounce">
           <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12" /></svg></span>
@@ -915,7 +942,25 @@ export default function Home() {
                 <div className="fixed inset-x-3 top-16 z-50 bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-3 sm:w-80 sm:max-w-[calc(100vw-48px)]">
                   <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                     <h4 className="font-black text-slate-900 text-xs">Notifikasi Pesanan</h4>
-                    <Link href="/orders" onClick={() => setShowNotifDropdown(false)} className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">Lihat Semua</Link>
+                    <div className="flex items-center gap-3">
+                      {/* 🗑️ Hapus semua notifikasi — bersihkan state & localStorage
+                          milik akun ini; badge lonceng ikut reset otomatis karena
+                          unreadCount dihitung dari state notifications. */}
+                      <button
+                        onClick={() => {
+                          setNotifications([]);
+                          if (userSession?.phone) {
+                            try { localStorage.removeItem(`notifications_${userSession.phone}`); } catch {}
+                          }
+                        }}
+                        disabled={notifications.length === 0}
+                        className="text-[10px] font-bold text-slate-400 hover:text-red-500 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-slate-400"
+                        title="Hapus semua notifikasi"
+                      >
+                        Hapus Notifikasi
+                      </button>
+                      <Link href="/orders" onClick={() => setShowNotifDropdown(false)} className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">Lihat Semua</Link>
+                    </div>
                   </div>
                   <div className="max-h-72 overflow-y-auto">
                     {notifications.length === 0 ? (
@@ -948,6 +993,16 @@ export default function Home() {
                               <p className="text-[10px] text-slate-400 font-medium mt-1">{new Date(n.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                             </div>
                             {!n.read && <div className={`w-2 h-2 rounded-full ${dotColor} shrink-0 mt-1.5`}></div>}
+                            {/* 🗑️ Hapus item ini — stopPropagation biar klik tombol
+                                tidak memicu aksi lain di baris notifikasi */}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); deleteNotification(n.id); }}
+                              aria-label="Hapus notifikasi ini"
+                              title="Hapus notifikasi"
+                              className="w-5 h-5 rounded-md flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 shrink-0 transition cursor-pointer"
+                            >
+                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg>
+                            </button>
                           </div>
                         </div>
                         );
@@ -958,17 +1013,6 @@ export default function Home() {
               )}
             </div>
           )}
-          <button 
-            onClick={() => setIsCartOpen(true)}
-            className="relative flex items-center gap-1.5 bg-slate-900 text-white p-2 sm:px-3.5 sm:py-2 rounded-xl text-xs font-bold hover:bg-slate-800 transition shadow-xs cursor-pointer"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg> <span className="hidden md:inline">Keranjang</span>
-            {totalItems > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 bg-orange-600 text-white text-[10px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center border-2 border-white shadow-2xs">
-                {totalItems}
-              </span>
-            )}
-          </button>
         </div>
       </nav>
 
@@ -1142,7 +1186,7 @@ export default function Home() {
           </p>
           <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-6 sm:mb-12">
             <a href="#menu" className="group relative inline-flex items-center justify-center gap-2 bg-white text-orange-600 font-black px-8 py-4 rounded-2xl text-xs uppercase tracking-wider shadow-xl hover:shadow-2xl active:bg-orange-50 transition-all duration-300 transform active:-translate-y-0.5 overflow-hidden">
-              <span className="relative z-10">Geser Katalog Menu</span>
+              <span className="relative z-10">Lihat Semua Menu</span>
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="relative z-10 w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-1">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
@@ -1179,56 +1223,52 @@ export default function Home() {
 
       {/* 📋 KATALOG MENU SECTION (HORIZONTAL SCROLLER / KE SAMPING) */}
       <main id="menu" className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-24">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-6 sm:mb-12">
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-6 sm:mb-10">
           <div>
             <span className="text-[10px] sm:text-xs font-extrabold uppercase tracking-widest text-orange-600 mb-2 block">{variantCount} Varian Pilihan</span>
-            <h2 className="text-xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Katalog Menu Geser Kesamping</h2>
-            <p className="text-slate-500 text-sm mt-2 font-medium">Geser slider ke samping untuk melihat seluruh varian rasa kami.</p>
+            <h2 className="text-2xl sm:text-3xl md:text-4xl font-black text-slate-900 tracking-tight">Menu Kami</h2>
+            <p className="text-slate-500 text-sm mt-2 font-medium">Pilih varian favoritmu, masukkan keranjang, lalu checkout.</p>
           </div>
-
         </div>
 
-        {/* 🔍 SEARCH BAR */}
-        <div className="relative mb-4 max-w-md">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
-            <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
-          </svg>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari varian risol..."
-            className="w-full pl-11 pr-4 py-3 rounded-2xl border border-slate-200 bg-white text-base sm:text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
-          />
-          {searchQuery && (
-            <button onClick={() => setSearchQuery('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-            </button>
-          )}
-        </div>
-
-        {/* 🔍 FILTER KATEGORI — Geser ke samping */}
-        <div className="relative mb-6">
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none pr-8" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+        {/* 🔍 SEARCH + FILTER — sticky di bawah navbar, gampang dijangkau kapan saja */}
+        <div className="sticky top-[56px] sm:top-[64px] z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-slate-50/90 backdrop-blur-md border-b border-slate-200/60 mb-2">
+          <div className="relative max-w-md">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+              <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
+            </svg>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari varian risol..."
+              className="w-full pl-11 pr-10 py-3 rounded-2xl border border-slate-200 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500 transition"
+            />
+            {searchQuery && (
+              <button onClick={() => setSearchQuery('')} aria-label="Hapus pencarian" className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2 overflow-x-auto pt-3 scrollbar-none">
             {['Semua', 'Gurih', 'Pedas', 'Sehat', 'Manis'].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-2xl text-[11px] sm:text-xs font-black transition cursor-pointer whitespace-nowrap shadow-xs ${
-                  selectedCategory === cat 
-                    ? 'bg-orange-600 text-white shadow-md shadow-orange-500/20' 
+                className={`px-4 sm:px-5 py-2 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                  selectedCategory === cat
+                    ? 'bg-slate-900 text-white shadow-sm'
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
-                {cat === 'Semua' ? `Semua (${variantCount})` : cat === 'Gurih' ? 'Gurih' : cat === 'Pedas' ? 'Pedas' : cat === 'Sehat' ? 'Sehat' : 'Manis'}
+                {cat === 'Semua' ? 'Semua' : cat}
               </button>
             ))}
-          </div>
-          {/* Fade gradient kanan — indikasi bisa digeser */}
-          <div className="absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-slate-50 via-slate-50/80 to-transparent pointer-events-none flex items-center justify-end pr-1 md:hidden">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-slate-300 animate-pulse">
-              <path d="M9 18l6-6-6-6" />
-            </svg>
+            {searchQuery && (
+              <span className="ml-auto text-[11px] font-bold text-slate-400 whitespace-nowrap pl-2">
+                {filteredProducts.length} hasil
+              </span>
+            )}
           </div>
         </div>
 
@@ -1250,90 +1290,93 @@ export default function Home() {
           </div>
         )}
 
-        {/* ↔️ HORIZONTAL SLIDER CONTAINER */}
-        <div 
-          className="flex gap-4 sm:gap-6 overflow-x-auto pb-8 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth"
-          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-        >
+        {/* 🧱 GRID PRODUK — responsif: 2 kolom di HP, 3 tablet, 4 desktop.
+            Struktur kartu rapi: gambar (nama di overlay) → footer berisi harga,
+            stok & tombol. Tanpa badge/emoji, tanpa elemen tumpang-tindih. */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-5 sm:gap-x-6 sm:gap-y-7 pt-4">
           {filteredProducts.map((p) => (
-            <div 
-              key={p.id} 
-              className="min-w-[220px] sm:min-w-[280px] max-w-[320px] snap-start group bg-white rounded-3xl overflow-hidden shadow-sm border border-slate-100 flex flex-col hover:shadow-2xl transition-all duration-300 transform hover:-translate-y-1.5 shrink-0"
+            <div
+              key={p.id}
+              className={`group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-slate-200/60 shadow-sm hover:shadow-xl hover:shadow-slate-900/8 hover:border-orange-200 hover:-translate-y-1 transition-all duration-300 flex flex-col ${
+                (p.stock ?? 999) === 0 ? 'opacity-75' : ''
+              }`}
             >
-              {/* Gambar Produk */}
-              <div className="h-36 sm:h-44 md:h-52 w-full relative overflow-hidden bg-slate-100 cursor-pointer" onClick={() => setLightboxImage({ src: p.image, name: p.name })}>
-                <img 
-                  src={p.image} 
-                  alt={p.name} 
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-500" 
+              {/* Gambar — nama & kategori di overlay gradient bawah */}
+              <div
+                className="relative w-full aspect-[4/3] overflow-hidden bg-slate-100 cursor-pointer"
+                onClick={() => setLightboxImage({ src: p.image, name: p.name })}
+              >
+                <img
+                  src={p.image}
+                  alt={p.name}
+                  loading="lazy"
+                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.06] transition duration-700"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-900/60 via-transparent to-transparent"></div>
-                <a
-                  href={`https://wa.me/?text=${encodeURIComponent(`RisolPro - ${p.name}\n${p.desc}\nHarga: ${p.priceFormatted}\n\nYuk order di RisolPro!`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="absolute top-3 left-3 w-7 h-7 flex items-center justify-center rounded-full bg-white/90 backdrop-blur-xs text-emerald-600 hover:bg-emerald-500 hover:text-white transition shadow-xs"
-                  title="Share ke WhatsApp"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <svg viewBox="0 0 24 24" fill="currentColor" className="w-3.5 h-3.5">
-                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
-                  </svg>
-                </a>
-                <div className="absolute bottom-3 left-4 right-4">
-                  <div className="text-white font-black text-sm sm:text-base drop-shadow-sm truncate">{p.name}</div>
-                  <span className="text-white/70 text-[10px] font-bold uppercase tracking-wider">{p.category || 'Risoles'}</span>
-                </div>
-              </div>
-              
-              {/* Info Produk */}
-              <div className="px-4 sm:px-5 py-3 sm:py-4 flex-1 flex flex-col">
-                <p className="text-slate-500 text-[11px] leading-relaxed font-medium line-clamp-2 sm:line-clamp-3">{p.desc}</p>
-                
-                {/* Review count */}
-                {(() => {
-                  const reviews = allReviews[p.id] || [];
-                  if (reviews.length === 0) return null;
-                  const avg = reviews.reduce((s, r) => s + r.rating, 0) / reviews.length;
-                  return (
-                    <button onClick={() => setReviewProduct(p)} className="flex items-center gap-1 mt-2 cursor-pointer group/review">
-                      <div className="flex text-amber-400">
-                        {[...Array(5)].map((_, i) => (
-                          <svg key={i} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill={i < Math.round(avg) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.5} className="w-3 h-3"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg>
-                        ))}
-                      </div>
-                      <span className="text-[10px] text-slate-400 font-bold group-hover/review:text-orange-600 transition">({reviews.length} ulasan)</span>
-                    </button>
-                  );
-                })()}
-                
-                {/* Stok — selalu tampil di semua jumlah, warna menyesuaikan tingkat ketersediaan */}
-                {p.stock !== undefined && p.stock !== null && (
-                  <div className={`flex items-center gap-1.5 mt-2 px-2.5 py-1.5 rounded-lg text-[10px] font-black ${(p.stock ?? 0) === 0 ? 'bg-red-50 text-red-600 border border-red-100' : (p.stock ?? 0) <= 10 ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}`}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
-                    {(p.stock ?? 0) === 0 ? 'Stok Habis' : (p.stock ?? 0) <= 3 ? `Sisa ${p.stock} lagi! Buruan!` : `Tersedia ${Number(p.stock).toLocaleString('id-ID')} pcs`}
-                  </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
+
+                {(p.stock ?? 999) === 0 && (
+                  <span className="absolute inset-0 z-10 bg-slate-950/55 flex items-center justify-center">
+                    <span className="bg-white text-slate-900 text-[10px] sm:text-xs font-black px-3.5 py-1.5 rounded-full shadow-lg">
+                      Stok Habis
+                    </span>
+                  </span>
                 )}
 
-                {/* Harga & Tombol — tombol full-width di mobile biar gampang dijempol */}
-                <div className="mt-auto pt-3 flex items-end justify-between gap-3">
-                  <div>
-                    <span className="text-[9px] uppercase font-bold text-slate-400 block leading-none mb-0.5">Harga</span>
-                    <span className="font-black text-orange-600 text-base sm:text-lg leading-tight">{p.priceFormatted}</span>
-                  </div>
-                  <button 
-                    onClick={() => addToCart(p)}
-                    className="bg-orange-600 text-white px-4 py-3 rounded-xl text-[11px] font-extrabold active:bg-orange-700 transition shadow-sm shadow-orange-500/20 cursor-pointer whitespace-nowrap"
-                    aria-label={`Tambah ${p.name} ke keranjang`}
-                  >
-                    + Keranjang
-                  </button>
+                <div className="absolute left-0 right-0 bottom-0 z-10 px-3 pb-2.5 pt-6 sm:px-4 sm:pb-3">
+                  <span className="text-[8px] sm:text-[9px] font-extrabold uppercase tracking-[0.15em] text-white/60">
+                    {p.category || 'Risoles'}
+                  </span>
+                  <h3 className="font-black text-white text-[13px] sm:text-base leading-snug mt-0.5 line-clamp-1 sm:line-clamp-2" title={p.name}>
+                    {p.name}
+                  </h3>
                 </div>
+              </div>
+
+              {/* Footer kartu — jarak lega: harga kiri, tombol kanan, stok di bawah */}
+              <div className="p-3 sm:p-4 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-orange-600 text-base sm:text-lg leading-none truncate">
+                    {p.priceFormatted}
+                  </span>
+                  {(p.stock ?? 999) === 0 ? (
+                    <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-100 text-slate-300 flex items-center justify-center shrink-0">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => addToCart(p)}
+                      className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 active:scale-90 text-white shadow-md shadow-orange-500/25 flex items-center justify-center shrink-0 transition-all duration-200 cursor-pointer"
+                      aria-label={`Tambah ${p.name} ke keranjang`}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                  )}
+                </div>
+
+                {/* ℹ️ Info stok — selalu tampil kalau datanya ada */}
+                {p.stock !== undefined && p.stock !== null && (
+                  (p.stock ?? 0) === 0 ? (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-red-500 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0"></span>
+                      Stok habis
+                    </p>
+                  ) : (p.stock ?? 0) <= 5 ? (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-amber-600 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0"></span>
+                      Sisa {p.stock} pcs
+                    </p>
+                  ) : (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-emerald-600 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                      Tersedia {Number(p.stock).toLocaleString('id-ID')} pcs
+                    </p>
+                  )
+                )}
               </div>
             </div>
           ))}
           {filteredProducts.length === 0 && (
-            <div className="w-full min-w-[280px] bg-white rounded-3xl py-16 text-center text-slate-400 font-medium text-xs border border-slate-100 shadow-sm">
+            <div className="col-span-full bg-white rounded-2xl py-16 text-center text-slate-400 font-medium text-sm border border-slate-100 shadow-sm">
               {searchQuery ? `Tidak ada hasil untuk "${searchQuery}"` : 'Tidak ada produk di kategori ini.'}
             </div>
           )}
@@ -1414,16 +1457,16 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Grid Bento */}
+          {/* Grid Bento — dengan background gambar (desain awal) */}
           <div className="grid grid-cols-1 lg:grid-cols-6 gap-5 lg:auto-rows-[1fr]">
-            
+
             {/* Kartu 1: Kulit Super Renyah (4 Kolom) */}
             <div className="lg:col-span-4 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 md:p-10 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 {/* PASTE URL GAMBAR KARTU 1 DI SINI */}
-                <img 
-                  src="https://i.pinimg.com/736x/97/a4/3a/97a43abf7dd29b26a29a01953cb2dcb7.jpg" 
-                  alt="Kulit Super Renyah" 
+                <img
+                  src="https://i.pinimg.com/736x/97/a4/3a/97a43abf7dd29b26a29a01953cb2dcb7.jpg"
+                  alt="Kulit Super Renyah"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/65 via-white/45 to-transparent"></div>
@@ -1449,9 +1492,9 @@ export default function Home() {
             {/* Kartu 3: Higienis & Tanpa Pengawet (2 Kolom - Tinggi Menyesuaikan) */}
             <div className="lg:col-span-2 lg:row-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 md:p-10 border border-slate-800 text-white bg-slate-950">
               <div className="absolute inset-0 z-0">
-                <img 
-                  src="https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=800&q=80" 
-                  alt="Higienis & Tanpa Pengawet" 
+                <img
+                  src="https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=800&q=80"
+                  alt="Higienis & Tanpa Pengawet"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/40 to-transparent"></div>
@@ -1483,9 +1526,9 @@ export default function Home() {
             <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
                 {/* PASTE URL GAMBAR KARTU 2 DI SINI */}
-                <img 
-                  src="https://i.pinimg.com/736x/52/fe/31/52fe3153c42dda279458f33f43e19ba8.jpg" 
-                  alt="Isian Melimpah Premium" 
+                <img
+                  src="https://i.pinimg.com/736x/52/fe/31/52fe3153c42dda279458f33f43e19ba8.jpg"
+                  alt="Isian Melimpah Premium"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-85"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/65 via-white/45 to-transparent"></div>
@@ -1510,9 +1553,9 @@ export default function Home() {
             {/* Kartu 4: Frozen Food — Praktis Tinggal Goreng (2 Kolom) */}
             <div className="lg:col-span-2 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
-                <img 
-                  src="https://i.pinimg.com/736x/3e/68/c4/3e68c445f975467dc54679859c64458d.jpg" 
-                  alt="Frozen Food — Praktis Tinggal Goreng" 
+                <img
+                  src="https://i.pinimg.com/736x/3e/68/c4/3e68c445f975467dc54679859c64458d.jpg"
+                  alt="Frozen Food — Praktis Tinggal Goreng"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/60 via-white/40 to-transparent"></div>
@@ -1537,9 +1580,9 @@ export default function Home() {
             {/* Kartu 5: Harga Bersahabat (3 Kolom) */}
             <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
-                <img 
-                  src="https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80" 
-                  alt="Harga Bersahabat" 
+                <img
+                  src="https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80"
+                  alt="Harga Bersahabat"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/60 via-white/40 to-transparent"></div>
@@ -1565,9 +1608,9 @@ export default function Home() {
             {/* Kartu 6: Respon Cepat via WhatsApp (3 Kolom) */}
             <div className="lg:col-span-3 group relative rounded-3xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between p-5 sm:p-8 border border-slate-200/60 bg-white">
               <div className="absolute inset-0 z-0">
-                <img 
-                  src="https://images.unsplash.com/photo-1611746872915-64382b5c76da?auto=format&fit=crop&w=800&q=80" 
-                  alt="Respon Cepat via WhatsApp" 
+                <img
+                  src="https://images.unsplash.com/photo-1611746872915-64382b5c76da?auto=format&fit=crop&w=800&q=80"
+                  alt="Respon Cepat via WhatsApp"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition duration-700 opacity-80"
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-white/60 via-white/40 to-transparent"></div>
@@ -1840,25 +1883,30 @@ export default function Home() {
         </div>
       </footer>
 
-      {/* 🎈 FLOATING CART BUTTON — bisa digeser kiri/kanan (drag) biar gak nutupin konten,
-          posisi menyesuaikan safe-area iPhone (home indicator) */}
-      <button 
-        onPointerDown={handleFabPointerDown}
-        onPointerMove={handleFabPointerMove}
-        onPointerUp={handleFabPointerEnd}
-        onPointerCancel={handleFabPointerEnd}
-        onClick={handleFabClick}
-        style={{ bottom: 'calc(1.25rem + env(safe-area-inset-bottom))', right: fabPos }}
-        className="fixed z-40 bg-gradient-to-tr from-orange-600 to-amber-500 active:from-orange-700 active:to-amber-600 text-white p-3.5 sm:p-4 rounded-full shadow-2xl shadow-orange-600/30 flex items-center gap-2 font-black text-xs transition-all duration-200 active:scale-95 cursor-pointer border-3 sm:border-4 border-white select-none touch-none"
+      {/* 🧭 BOTTOM NAVIGATION MOBILE — ikon oren mengikuti halaman yang sedang
+          dibuka; keranjang tidak pernah aktif karena hanya membuka drawer */}
+      <BottomNavBeranda
+        cartCount={totalItems}
+        unreadCount={unreadCount}
+        isLoggedIn={Boolean(userSession)}
+        onCartClick={() => setIsCartOpen(true)}
+      />
+
+      {/* 🛒 TOMBOL KERANJANG MELAYANG — hanya desktop (mobile sudah ada bottom nav) */}
+      <button
+        onClick={() => setIsCartOpen(true)}
+        style={{ bottom: '1.5rem' }}
+        className="hidden lg:flex fixed z-40 right-6 bg-gradient-to-tr from-orange-600 to-amber-500 hover:from-orange-700 hover:to-amber-600 text-white p-4 rounded-2xl shadow-xl shadow-orange-600/25 flex-col items-center gap-1 font-black text-[10px] uppercase tracking-wider transition-all duration-200 active:scale-95 cursor-pointer"
         title="Buka Keranjang"
         aria-label="Buka keranjang belanja"
       >
-        <svg className="w-5 h-5 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
-        {totalItems > 0 && (
-          <span className="bg-slate-900 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center pointer-events-none">
-            {totalItems}
-          </span>
-        )}
+        <span className="relative">
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
+          {totalItems > 0 && (
+            <span className="absolute -top-2 -right-2.5 bg-slate-900 text-white text-[9px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center ring-2 ring-white">{totalItems}</span>
+          )}
+        </span>
+        Keranjang
       </button>
 
       {/* 🛒 SIDEBAR / DRAWER KERANJANG */}
@@ -1973,7 +2021,7 @@ export default function Home() {
 
               {/* Footer */}
               {cart.length > 0 && (
-                <div className="border-t border-slate-100 bg-white px-5 sm:px-6 pt-4 space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                <div className="border-t border-slate-100 bg-white px-5 sm:px-6 pt-4 space-y-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
                   {/* Ringkasan */}
                   <div className="space-y-1.5">
                     <div className="flex justify-between items-center">

@@ -89,7 +89,16 @@ export default function AuthPage() {
           role: 'buyer',
         };
         localStorage.setItem('user_session', JSON.stringify(sessionData));
-        localStorage.setItem('just_logged_in', foundUser.name || 'Pelanggan');
+        // 🎬 Tandai jenis sapaan splash: user yang BARU selesai registrasi
+        // mendapat sapaan "Selamat Datang di RisolPro Store", sisanya (login
+        // ulang user terdaftar) mendapat "Selamat Datang Kembali". Flag
+        // pending diset saat registrasi sukses lalu dikonsumsi di login ini.
+        const isNewRegistration = localStorage.getItem('just_registered_pending') === '1';
+        localStorage.removeItem('just_registered_pending');
+        localStorage.setItem('just_logged_in', JSON.stringify({
+          name: foundUser.name || 'Pelanggan',
+          isNew: isNewRegistration,
+        }));
 
         // 🔔 Auto-aktifkan push notification biar notif status pesanan selalu
         // muncul di layar HP walau Chrome/browser sudah ditutup. Kalau izin
@@ -160,6 +169,9 @@ export default function AuthPage() {
         // berikutnya (user sudah terdaftar) tidak ditawari banner lagi.
         try {
           localStorage.setItem('just_registered_notif', '1');
+          // 🎬 Penanda user baru untuk splash screen sapaan di beranda —
+          // dikonsumsi (dihapus) saat login pertama user ini berhasil.
+          localStorage.setItem('just_registered_pending', '1');
           localStorage.removeItem('push_banner_dismissed');
         } catch {}
         // 🔑 Nama & email SENGAJA TIDAK dikosongkan di sini, supaya otomatis

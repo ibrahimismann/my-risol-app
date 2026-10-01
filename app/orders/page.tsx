@@ -6,6 +6,9 @@ import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 import { showLocalNotification } from '@/Lib/notification-client';
 import { subscribeToOrderRealtime } from '@/Lib/realtime';
+import { useSessionGuard } from '@/Lib/session-guard';
+import { STORE_ADDRESS } from '@/Lib/shipping';
+import BottomNav from '@/components/BottomNav';
 
 interface Order {
   id: number;
@@ -16,6 +19,7 @@ interface Order {
   total_price: number;
   status: string;
   payment_verified?: boolean;
+  shipping_option?: string | null;
   created_at: string;
   products?: Array<{ id: number; name: string; price: number; quantity: number }>;
 }
@@ -31,6 +35,10 @@ function OrdersContent() {
   // ============= AUTH GUARD =============
   const [isChecking, setIsChecking] = useState(true);
   const [userSession, setUserSession] = useState<any>(null);
+
+  // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
+  // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
+  useSessionGuard();
 
   useEffect(() => {
     // Public access: skip auth when orderId is in URL
@@ -243,6 +251,20 @@ function OrdersContent() {
       showToast('Gagal menghapus pesanan');
     } else {
       setOrders((prev) => prev.filter((o) => o.id !== deleteTarget.id));
+
+      // 🔕 Pesanan dihapus → buang juga notifikasi lonceng untuk pesanan ini,
+      // biar gak nyimpen notif "menunggu konfirmasi" dari QR E-Wallet yang
+      // sudah dibatalkan / dihapus user.
+      if (userSession?.phone) {
+        const notifKey = `notifications_${userSession.phone}`;
+        const existing: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
+        const cleaned = existing.filter((n) => n.orderId !== deleteTarget.id);
+        if (cleaned.length !== existing.length) {
+          localStorage.setItem(notifKey, JSON.stringify(cleaned));
+        }
+        setNotifications(cleaned);
+      }
+
       setViewingOrder(null);
       showToast('Pesanan berhasil dihapus');
     }
@@ -303,6 +325,13 @@ function OrdersContent() {
   };
 
   const paymentLabel = (method: string) => ((method || '').toUpperCase().includes('QR') ? 'QR E-Wallet' : 'COD');
+
+  // 🚚 Label & warna cara pengiriman — 'pickup' (ambil di toko) / 'delivery' (diantar)
+  const shippingLabel = (opt: string | null | undefined) =>
+    opt === 'pickup' ? 'Ambil di Toko' : opt === 'delivery' ? 'Diantar ke Alamat' : null;
+
+  const shippingIconBg = (opt: string | null | undefined) =>
+    opt === 'pickup' ? 'bg-emerald-100 text-emerald-600' : 'bg-sky-100 text-sky-600';
 
   const paymentIcon = (method: string) => {
     const isQr = ((method || '').toUpperCase().includes('QR'));
@@ -389,7 +418,7 @@ function OrdersContent() {
             {showNotifications && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)}></div>
-                <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
+                <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-72 max-w-[calc(100vw-48px)] bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
                   <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                     <p className="text-xs font-black text-slate-900">Notifikasi Pesanan</p>
                     {notifications.length > 0 && (
@@ -572,12 +601,12 @@ function OrdersContent() {
         </div>
         )}
 
-        {/* Mobile Cards — tampil di bawah sm */}
-        <div className="sm:hidden space-y-3">
+        {/* 📋 DAFTAR PESANAN — kartu responsif yang sama di mobile & desktop */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
           {loadingOrders ? (
-            <div className="bg-white rounded-3xl py-20 text-center text-slate-400 text-xs font-bold border border-slate-100 shadow-sm">Memuat data pesanan...</div>
+            <div className="lg:col-span-2 bg-white rounded-2xl py-16 text-center text-slate-400 text-xs font-bold border border-slate-100 shadow-sm">Memuat data pesanan...</div>
           ) : filteredOrders.length === 0 ? (
-            <div className="bg-white rounded-3xl py-16 text-center text-slate-400 font-medium text-xs border border-slate-100 shadow-sm">
+            <div className="lg:col-span-2 bg-white rounded-2xl py-16 text-center text-slate-400 font-medium text-xs border border-slate-100 shadow-sm">
               {orders.length === 0 ? 'Anda belum memiliki pesanan.' : 'Tidak ada pesanan yang cocok.'}
             </div>
           ) : (
@@ -631,65 +660,7 @@ function OrdersContent() {
           )}
         </div>
 
-        {/* Orders Table — desktop only */}
-        <div className="hidden sm:block bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
-          {loadingOrders ? (
-            <div className="py-20 text-center text-slate-400 text-xs font-bold">Memuat data pesanan...</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="text-left text-slate-400 uppercase text-[10px] font-black tracking-wider bg-slate-50">
-                    <th className="px-6 py-3.5">ID Pesanan</th>
-                    <th className="px-6 py-3.5">Metode Bayar</th>
-                    <th className="px-6 py-3.5">Total</th>
-                    <th className="px-6 py-3.5">Tanggal</th>
-                    <th className="px-6 py-3.5">Status</th>
-                    {!isPublicView && <th className="px-6 py-3.5"></th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOrders.map((o) => (
-                    <tr key={o.id} className="border-t border-slate-50 hover:bg-slate-50/60 transition">
-                      <td className="px-6 py-4 font-black text-slate-900">#{o.id}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap inline-flex items-center gap-1.5 ${paymentBadgeClass(o.payment_method)}`}>
-                          {paymentIcon(o.payment_method)} {paymentLabel(o.payment_method)}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
-                      <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${statusBadgeClass(o.status)}`}>{o.status}</span>
-                      </td>
-                      {!isPublicView && (
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <button onClick={() => setViewingOrder(o)} className="text-slate-400 hover:text-orange-600 transition cursor-pointer" title="Lihat detail">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
-                            </svg>
-                          </button>
-                          <button onClick={() => setDeleteTarget(o)} disabled={deletingOrderId === o.id} className="text-slate-400 hover:text-red-500 transition cursor-pointer disabled:opacity-40" title="Hapus pesanan">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                              <polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1="10" y1="11" x2="10" y2="17" /><line x1="14" y1="11" x2="14" y2="17" />
-                            </svg>
-                          </button>
-                        </div>
-                      </td>
-                      )}
-                    </tr>
-                  ))}
-                  {filteredOrders.length === 0 && (
-                    <tr><td colSpan={isPublicView ? 5 : 6} className="px-6 py-16 text-center text-slate-400 font-medium">
-                      {orders.length === 0 ? 'Pesanan tidak ditemukan.' : 'Tidak ada pesanan yang cocok dengan filter.'}
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+
 
         {/* CTA Belanja Lagi (hidden in public view) */}
         {!isPublicView && orders.length === 0 && !loadingOrders && (
@@ -702,9 +673,12 @@ function OrdersContent() {
       </main>
 
       {/* Footer */}
-      <footer className="py-6 text-center text-slate-400 text-xs font-medium bg-white border-t border-slate-100">
+      <footer className="py-6 pb-24 lg:pb-6 text-center text-slate-400 text-xs font-medium bg-white border-t border-slate-100">
         &copy; 2026 RisolPro Indonesia. All rights reserved.
       </footer>
+
+      {/* 🧭 Bottom nav mobile — ikon Pesanan aktif (oren) di halaman ini */}
+      {!isPublicView && <BottomNav />}
 
       {/* ============= MODAL: DETAIL PESANAN ============= */}
       {viewingOrder && (
@@ -732,9 +706,16 @@ function OrdersContent() {
                 </div>
               </div>
 
+              {/* 📍 Alamat — menyesuaikan cara pengiriman: Diantar = alamat
+                  pemesan, Ambil di Toko = alamat toko (tempat pengambilan).
+                  Pesanan lama tanpa shipping_option dianggap diantar. */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Alamat Pengiriman</p>
-                <p className="text-xs font-medium text-slate-700 leading-relaxed">{viewingOrder.address}</p>
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">
+                  {viewingOrder.shipping_option === 'pickup' ? 'Alamat Toko' : 'Alamat Pengiriman'}
+                </p>
+                <p className="text-xs font-medium text-slate-700 leading-relaxed">
+                  {viewingOrder.shipping_option === 'pickup' ? STORE_ADDRESS : viewingOrder.address}
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -749,6 +730,26 @@ function OrdersContent() {
                   <p className="text-xs font-bold text-slate-800">{new Date(viewingOrder.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</p>
                 </div>
               </div>
+
+              {/* 🚚 Cara Pengiriman — pickup / delivery (data dari saat checkout) */}
+              {shippingLabel(viewingOrder.shipping_option) && (
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Cara Pengiriman</p>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-700">
+                    <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${shippingIconBg(viewingOrder.shipping_option)}`}>
+                      {viewingOrder.shipping_option === 'pickup' ? (
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>
+                      ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><rect x="1" y="3" width="15" height="13" /><polygon points="16 8 20 8 23 11 23 16 16 16 16 8" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></svg>
+                      )}
+                    </span>
+                    {shippingLabel(viewingOrder.shipping_option)}
+                  </span>
+                  {viewingOrder.shipping_option === 'delivery' && (
+                    <p className="text-[10px] text-slate-400 font-medium mt-1 leading-relaxed">Ongkir dibayar langsung ke kurir saat pesanan tiba.</p>
+                  )}
+                </div>
+              )}
 
               {/* 🛒 Rincian varian yang dipesan — sama seperti detail di dashboard admin */}
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
