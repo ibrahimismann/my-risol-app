@@ -1,12 +1,13 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
 import { showLocalNotification, subscribeToPush, isPushSubscribed, getNotificationPermission, isPushSupported } from '@/Lib/notification-client';
 import { subscribeToOrderRealtime } from '@/Lib/realtime';
 import { useSessionGuard } from '@/Lib/session-guard';
+import { useCartPop, CART_FLY_ARRIVED_EVENT } from '@/Lib/use-cart-pop';
 import BottomNavBeranda from '@/components/BottomNavBeranda';
 import SplashScreen from '@/components/SplashScreen';
 
@@ -60,6 +61,16 @@ export default function Home() {
     showToast('Review berhasil dikirim!');
   };
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // 🛫 Item yang sedang dianimasikan terbang ke ikon keranjang (fly-to-cart).
+  // from/to = titik tengah gambar produk & ikon keranjang saat tombol + ditekan.
+  const [flyingItem, setFlyingItem] = useState<{
+    key: number;
+    image: string;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+  } | null>(null);
+  // 🛒 Pop ikon keranjang versi desktop (tombol melayang kanan bawah).
+  const desktopCartPop = useCartPop();
   // 🎬 Sapaan splash screen pasca regis/login — null = splash tidak tampil.
   // `isNew` menentukan kalimatnya: user baru regis = "Selamat Datang di
   // RisolPro Store", user terdaftar yang login ulang = "Selamat Datang Kembali".
@@ -379,6 +390,41 @@ export default function Home() {
     }, 3000);
   };
 
+  // 🛫 Fly-to-cart — ambil posisi gambar produk yang dipilih + ikon keranjang
+  // yang sedang terlihat (bottom nav di HP, tombol melayang di desktop), lalu
+  // render klon gambar yang terbang melengkung ke arah keranjang.
+  // Menggantikan toast "berhasil masuk keranjang" dengan animasi ala e-commerce.
+  const triggerFlyToCart = (product: Product) => {
+    if (typeof window === 'undefined') return;
+    // Hormati preferensi user yang mematikan animasi di OS-nya.
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const imgEl = document.querySelector<HTMLElement>(`[data-product-image="${product.id}"]`);
+    const cartEl = Array.from(document.querySelectorAll<HTMLElement>('[data-cart-icon]'))
+      .find((el) => el.getBoundingClientRect().width > 0);
+    if (!imgEl || !cartEl) return;
+
+    const from = imgEl.getBoundingClientRect();
+    const to = cartEl.getBoundingClientRect();
+    setFlyingItem({
+      key: Date.now(),
+      image: product.image,
+      from: { x: from.left + from.width / 2, y: from.top + from.height / 2 },
+      to: { x: to.left + to.width / 2, y: to.top + to.height / 2 },
+    });
+  };
+
+  // 🛫 Bersihkan klon terbang setelah animasinya selesai (~0.8s), lalu beri tahu
+  // ikon keranjang (navbar bawah & tombol desktop) untuk "memantul".
+  useEffect(() => {
+    if (!flyingItem) return;
+    const t = setTimeout(() => {
+      setFlyingItem(null);
+      window.dispatchEvent(new CustomEvent(CART_FLY_ARRIVED_EVENT));
+    }, 850);
+    return () => clearTimeout(t);
+  }, [flyingItem]);
+
   // 🧯 Data cadangan — dipakai selama produk dari Supabase masih dimuat / tabel kosong
   const FALLBACK_PRODUCTS: Product[] = [
     { 
@@ -665,7 +711,9 @@ export default function Home() {
       // (tapi tidak perlu karena state lokal sudah dikurangi, dan database akan di-refresh saat page di-load ulang)
     });
 
-    showToast(`${product.name} berhasil masuk keranjang!`);
+    // 🛫 Tanpa toast — konfirmasi visualnya berupa animasi gambar produk
+    // terbang masuk ke ikon keranjang.
+    triggerFlyToCart(product);
   };
 
   const updateQuantity = (id: number, delta: number) => {
@@ -809,6 +857,36 @@ export default function Home() {
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30 animate-bounce">
           <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12" /></svg></span>
           <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* 🛫 FLY-TO-CART — klon gambar produk yang "keluar" dari kartu lalu
+          terbang melengkung masuk ke ikon keranjang. Tiga lapisan (X, Y, scale)
+          dianimasikan bersamaan supaya lintasannya berbentuk busur; posisi awal
+          & akhir dikirim lewat CSS var --fx/--fy/--tx/--ty. */}
+      {flyingItem && (
+        <div
+          key={flyingItem.key}
+          aria-hidden="true"
+          className="fixed left-0 top-0 z-[80] pointer-events-none w-[72px] h-[72px]"
+          style={{
+            '--fx': `${flyingItem.from.x - 36}px`,
+            '--fy': `${flyingItem.from.y - 36}px`,
+            '--tx': `${flyingItem.to.x - 36}px`,
+            '--ty': `${flyingItem.to.y - 36}px`,
+          } as CSSProperties}
+        >
+          <div className="w-full h-full animate-fly-x">
+            <div className="w-full h-full animate-fly-y">
+              <div className="w-full h-full animate-fly-item">
+                <img
+                  src={flyingItem.image}
+                  alt=""
+                  className="w-full h-full object-cover rounded-full ring-4 ring-white/90 shadow-2xl shadow-slate-900/30"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1310,6 +1388,7 @@ export default function Home() {
                   src={p.image}
                   alt={p.name}
                   loading="lazy"
+                  data-product-image={p.id}
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.06] transition duration-700"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/20 to-transparent" />
@@ -1900,10 +1979,11 @@ export default function Home() {
         title="Buka Keranjang"
         aria-label="Buka keranjang belanja"
       >
-        <span className="relative">
+        {/* data-cart-icon = titik pendaratan animasi fly-to-cart di desktop */}
+        <span data-cart-icon className={`relative ${desktopCartPop ? 'animate-cart-pop' : ''}`}>
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z"/></svg>
           {totalItems > 0 && (
-            <span className="absolute -top-2 -right-2.5 bg-slate-900 text-white text-[9px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center ring-2 ring-white">{totalItems}</span>
+            <span className={`absolute -top-2 -right-2.5 bg-slate-900 text-white text-[9px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center ring-2 ring-white ${desktopCartPop ? 'animate-badge-pop' : ''}`}>{totalItems}</span>
           )}
         </span>
         Keranjang

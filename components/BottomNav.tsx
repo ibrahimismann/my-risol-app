@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useCartPop } from '@/Lib/use-cart-pop';
 
 interface BottomNavProps {
   /** Jumlah item keranjang live dari halaman (opsional — kalau kosong, dibaca dari localStorage) */
@@ -22,6 +23,10 @@ interface BottomNavProps {
 export default function BottomNav({ cartCount, unreadCount, isLoggedIn, onCartClick }: BottomNavProps) {
   const pathname = usePathname();
   const router = useRouter();
+
+  // 🛒 Pop animasi ikon keranjang saat gambar produk yang terbang (fly-to-cart
+  // dari beranda) sampai ke ikon ini.
+  const cartPop = useCartPop();
 
   const [localCartCount, setLocalCartCount] = useState(0);
   const [localUnread, setLocalUnread] = useState(0);
@@ -101,10 +106,11 @@ export default function BottomNav({ cartCount, unreadCount, isLoggedIn, onCartCl
       </Link>
 
       <button onClick={handleCartClick} className={navClass(false)} aria-label="Buka keranjang belanja">
-        <span className="relative">
+        {/* data-cart-icon = titik pendaratan animasi fly-to-cart dari beranda */}
+        <span data-cart-icon className={`relative ${cartPop ? 'animate-cart-pop' : ''}`}>
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 100 4 2 2 0 000-4z" /></svg>
           {totalItems > 0 && (
-            <span className="absolute -top-1.5 -right-2 bg-orange-600 text-white text-[9px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-2 ring-white">{totalItems}</span>
+            <span className={`absolute -top-1.5 -right-2 bg-orange-600 text-white text-[9px] font-black min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-2 ring-white ${cartPop ? 'animate-badge-pop' : ''}`}>{totalItems}</span>
           )}
         </span>
         Keranjang

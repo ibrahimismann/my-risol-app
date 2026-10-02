@@ -156,6 +156,60 @@ html {
   animation: splash-exit 0.55s ease-in-out forwards;
 }
 
+/* 🛫 FLY-TO-CART — animasi gambar produk "keluar" dari kartu lalu terbang
+   melengkung masuk ke ikon keranjang (ala e-commerce profesional).
+   Tiga lapisan dianimasikan bersamaan supaya lintasannya berbentuk busur:
+   - fly-x    : gerak horizontal linear (kecepatan konstan)
+   - fly-y    : naik dulu (pop keluar dari kartu), lalu jatuh ke keranjang
+                dengan percepatan ala gravitasi
+   - fly-item : gambarnya sendiri pop membesar, menyusut & memudar saat tiba
+   Posisi awal/akhir dikirim halaman lewat CSS var --fx/--fy/--tx/--ty. */
+@keyframes fly-x {
+  0%   { transform: translateX(var(--fx)); }
+  100% { transform: translateX(var(--tx)); }
+}
+@keyframes fly-y {
+  0%   { transform: translateY(var(--fy)); animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1); }
+  22%  { transform: translateY(calc(var(--fy) - 36px)); animation-timing-function: cubic-bezier(0.6, 0.05, 0.85, 0.4); }
+  100% { transform: translateY(var(--ty)); }
+}
+@keyframes fly-item {
+  0%   { transform: scale(0.25); opacity: 0; }
+  18%  { transform: scale(1); opacity: 1; }
+  55%  { transform: scale(0.72); opacity: 1; }
+  88%  { transform: scale(0.32); opacity: 0.85; }
+  100% { transform: scale(0.14); opacity: 0; }
+}
+.animate-fly-x {
+  animation: fly-x 0.8s linear forwards;
+  will-change: transform;
+}
+.animate-fly-y {
+  animation: fly-y 0.8s linear forwards;
+  will-change: transform;
+}
+.animate-fly-item {
+  animation: fly-item 0.8s cubic-bezier(0.3, 0, 0.7, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 🛒 Ikon keranjang "memantul" saat barang terbang tiba + badge ikut berdenyut.
+   Dipicu via event window 'risolpro:cart-fly-arrived' (lihat Lib/use-cart-pop.ts). */
+@keyframes cart-pop {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.4) rotate(-8deg); }
+  70%  { transform: scale(0.9) rotate(5deg); }
+  100% { transform: scale(1); }
+}
+.animate-cart-pop { animation: cart-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
+@keyframes badge-pop {
+  0%   { transform: scale(0.4); }
+  60%  { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+.animate-badge-pop { animation: badge-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+
 /* Hormati preferensi user yang mematikan animasi di OS-nya */
 @media (prefers-reduced-motion: reduce) {
   .animate-splash-logo,

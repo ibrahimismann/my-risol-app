@@ -1056,6 +1056,80 @@ export default function SellerDashboardPage() {
     }
   }, [isChecking]);
 
+  // ============= REALTIME + AUTO-REFRESH =============
+  // Dashboard admin harus selalu menampilkan data TERKINI tanpa refresh manual:
+  // 1) Supabase Realtime — begitu ada INSERT/UPDATE/DELETE di tabel orders,
+  //    products, atau app_users, event WebSocket masuk dalam hitungan ms dan
+  //    data langsung di-fetch ulang (list pelanggan & pesanan otomatis masuk).
+  // 2) Polling cadangan tiap 30 detik — menjaga data tetap segar kalau event
+  //    realtime gagal/ketinggalan (mis. koneksi WebSocket putus di HP).
+  // 3) Refetch saat tab kembali fokus — admin sering pindah-pindah aplikasi.
+  //
+  // CATATAN: event realtime hanya terkirim untuk tabel yang sudah ditambahkan
+  // ke publication supabase_realtime (lihat supabase-realtime-orders.sql).
+  // Jalankan juga versi terbaru SQL itu untuk tabel products & app_users.
+  useEffect(() => {
+    if (isChecking) return;
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    // Debounce: bisa saja satu aksi memicu beberapa event sekaligus —
+    // cukup satu kali fetch ulang dalam jendela 800ms.
+    const refetchSoon = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchOrders();
+        fetchRegisteredUsers();
+        fetchProducts();
+      }, 800);
+    };
+
+    const channel = supabase
+      .channel('dashboard-realtime')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'orders' },
+        refetchSoon
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'products' },
+        refetchSoon
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'app_users' },
+        refetchSoon
+      )
+      .subscribe();
+
+    // Polling cadangan tiap 30 detik.
+    const pollTimer = setInterval(() => {
+      fetchOrders();
+      fetchRegisteredUsers();
+      fetchProducts();
+    }, 30_000);
+
+    // Refetch saat tab kembali fokus / terlihat lagi.
+    const onFocus = () => refetchSoon();
+    window.addEventListener('focus', onFocus);
+    const onVisibility = () => {
+      if (!document.hidden) refetchSoon();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      supabase.removeChannel(channel);
+      clearInterval(pollTimer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (debounceTimer) clearTimeout(debounceTimer);
+    };
+    // fetch* dibuat pakai useCallback tidak praktis di file ini (banyak deps),
+    // jadi effect sengaja hanya bergantung pada isChecking — fungsi fetch selalu
+    // versi terbaru karena direferensikan lewat closure render saat ini.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChecking]);
+
   // ============= STATS (Overview) =============
   const stats = useMemo(() => {
     const totalOrders = orders.length;
