@@ -665,6 +665,12 @@ export default function Home() {
       return;
     }
 
+    // 🛡️ Admin (role='seller') mode review saja: tidak bisa menambah ke keranjang.
+    if (userSession.role === 'seller') {
+      showToast('Mode admin: melihat saja, tidak bisa melakukan transaksi');
+      return;
+    }
+
     // 🔒 Cek stok sebelum tambah ke keranjang
     const stock = product.stock ?? 999;
     const currentInCart = cart.find((item) => item.id === product.id)?.quantity || 0;
@@ -834,6 +840,12 @@ export default function Home() {
   const totalPrice = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   const goToCheckout = () => {
+    // 🛡️ Admin (role='seller') mode review saja: dashboard → lihat-lihat web
+    // boleh, tapi TIDAK BISA transaksi. Keranjang admin gak pernah dipakai.
+    if (userSession?.role === 'seller') {
+      showToast('Mode admin: melihat saja, tidak bisa melakukan transaksi');
+      return;
+    }
     try {
       const cartKey = getCartKey(userSession);
       if (cartKey) localStorage.setItem(cartKey, JSON.stringify(cart));
@@ -964,20 +976,23 @@ export default function Home() {
                           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><rect x="3" y="3" width="7" height="7" /><rect x="14" y="3" width="7" height="7" /><rect x="14" y="14" width="7" height="7" /><rect x="3" y="14" width="7" height="7" /></svg>
                           Kembali ke Dashboard
                         </Link>
-                      ) : null}
-                      <Link 
-                        href="/profile"
-                        onClick={() => setShowProfileDropdown(false)}
-                        className="block text-center w-full py-2.5 bg-slate-100 text-slate-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition border border-slate-200"
-                      >
-                      Edit Profil Lengkap
-                      </Link>
-                      <button 
-                        onClick={handleLogout}
-                        className="w-full py-2.5 bg-red-50 text-red-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-red-100 transition border border-red-100 cursor-pointer"
-                      >
-                        Keluar (Logout)
-                      </button>
+                      ) : (
+                        <>
+                          <Link 
+                            href="/profile"
+                            onClick={() => setShowProfileDropdown(false)}
+                            className="block text-center w-full py-2.5 bg-slate-100 text-slate-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-slate-200 transition border border-slate-200"
+                          >
+                          Edit Profil Lengkap
+                          </Link>
+                          <button 
+                            onClick={handleLogout}
+                            className="w-full py-2.5 bg-red-50 text-red-600 rounded-xl font-black text-xs uppercase tracking-wider hover:bg-red-100 transition border border-red-100 cursor-pointer"
+                          >
+                            Keluar (Logout)
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 )}

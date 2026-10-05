@@ -2,6 +2,7 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   isPushSupported,
   isPushSubscribed,
@@ -413,6 +414,7 @@ function NotificationSettingsCard() {
 }
 
 export default function ProfilePage() {
+  const router = useRouter();
   const [name, setName] = useState('Pengguna RisolPro');
   const [phone, setPhone] = useState('08123456789');
   const [address, setAddress] = useState('Jl. Raya Jajanan Pasar No. 45');
@@ -421,6 +423,17 @@ export default function ProfilePage() {
   // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
   // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
   useSessionGuard();
+
+  // 🛡️ Admin (role='seller') tidak perlu halaman profil: tidak ada edit
+  // profil/logout untuk admin. Lempar balik ke dashboard.
+  useEffect(() => {
+    try {
+      const session = JSON.parse(localStorage.getItem('user_session') || 'null');
+      if (session?.role === 'seller') {
+        router.replace('/seller/dashboard');
+      }
+    } catch {}
+  }, [router]);
 
   useEffect(() => {
     // Ambil data dari localStorage jika ada

@@ -2,6 +2,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/Lib/supabase';
 import { useSessionGuard } from '@/Lib/session-guard';
 type ShippingOption = 'pickup' | 'delivery' | null;
@@ -23,6 +24,7 @@ export default function CheckoutPage() {
   // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
   // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
   useSessionGuard();
+  const router = useRouter();
   const [cart, setCart] = useState<any[]>([]);
   const [userData, setUserData] = useState({ name: '', email: '', phone: '', address: '' });
   const [showAddMenu, setShowAddMenu] = useState(false);
@@ -36,6 +38,17 @@ export default function CheckoutPage() {
   // 🖼️ Menu tambahan pakai data produk asli dari Supabase (id, harga, gambar)
   // supaya item yang ditambahkan punya gambar & id yang sama dengan katalog.
   const [quickMenus, setQuickMenus] = useState(QUICK_MENUS);
+
+  // 🛡️ Admin (role='seller') mode review saja: halaman checkout tidak bisa dibuka.
+  // Melihat web boleh, transaksi tidak. Lempar balik ke dashboard.
+  useEffect(() => {
+    try {
+      const session = JSON.parse(localStorage.getItem('user_session') || 'null');
+      if (session?.role === 'seller') {
+        router.replace('/seller/dashboard');
+      }
+    } catch {}
+  }, [router]);
 
   useEffect(() => {
     const loadQuickMenus = async () => {
