@@ -4,6 +4,17 @@ import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
+import {
+  subscribeToPush,
+  unsubscribeFromPush,
+  isPushSupported,
+  getNotificationPermission,
+  showLocalNotification,
+} from '@/Lib/notification-client';
+import {
+  buildAdminOrderNotification,
+  ADMIN_PUSH_KEY,
+} from '@/Lib/order-notification';
 
 interface DbProduct {
   id: number;
@@ -1087,6 +1098,22 @@ export default function SellerDashboardPage() {
       .channel('dashboard-realtime')
       .on(
         'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'orders' },
+        (payload) => {
+          // 🔔 Notifikasi Chrome "PESANAN MASUK" untuk admin (pendamping web push).
+          // Kalau web push gagal/delay, realtime di sini tetap memunculkan
+          // notifikasi detail lengkap yang sama. Tag sama → Chrome mengganti
+          // notifikasinya, bukan menumpuk dua buah.
+          const row = payload.new as unknown as Parameters<typeof buildAdminOrderNotification>[0] | null;
+          if (row && row.id !== undefined) {
+            const notif = buildAdminOrderNotification(row);
+            showLocalNotification(notif.title, notif.body, notif.url, notif.tag);
+          }
+          refetchSoon();
+        }
+      )
+      .on(
+        'postgres_changes',
         { event: '*', schema: 'public', table: 'orders' },
         refetchSoon
       )
@@ -1129,6 +1156,60 @@ export default function SellerDashboardPage() {
     // versi terbaru karena direferensikan lewat closure render saat ini.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isChecking]);
+
+  // ============= NOTIFIKASI PESANAN MASUK (CHROME) =============
+  // Admin mengaktifkan web push per perangkat (tab Settings): setiap ada
+  // pesanan baru, Chrome menampilkan notifikasi detail pesanan lengkap
+  // walau dashboard sedang tidak terbuka.
+  const [adminPushEnabled, setAdminPushEnabled] = useState(false);
+  const [adminPushLoading, setAdminPushLoading] = useState(false);
+  const [adminPushSupported, setAdminPushSupported] = useState(true);
+  const [adminPushPermission, setAdminPushPermission] = useState<string>('default');
+
+  // Cek status langganan perangkat ini setelah auth lolos.
+  useEffect(() => {
+    if (isChecking) return;
+    setAdminPushSupported(isPushSupported());
+    setAdminPushPermission(getNotificationPermission());
+    if (!isPushSupported()) return;
+
+    (async () => {
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const sub = await registration?.pushManager.getSubscription();
+        if (!sub) return;
+        const res = await fetch(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.userKey === ADMIN_PUSH_KEY) setAdminPushEnabled(true);
+      } catch {
+        // tidak kritis — toggle tetap bisa dipakai manual
+      }
+    })();
+  }, [isChecking]);
+
+  const toggleAdminPush = async () => {
+    setAdminPushLoading(true);
+    if (adminPushEnabled) {
+      const ok = await unsubscribeFromPush(ADMIN_PUSH_KEY);
+      if (ok) {
+        setAdminPushEnabled(false);
+        showToast('Notifikasi pesanan masuk dimatikan di perangkat ini');
+      } else {
+        showToast('Gagal mematikan notifikasi — coba lagi');
+      }
+    } else {
+      const result = await subscribeToPush(ADMIN_PUSH_KEY);
+      if (result.ok) {
+        setAdminPushEnabled(true);
+        setAdminPushPermission('granted');
+        showToast('Notifikasi pesanan masuk aktif untuk perangkat ini');
+      } else {
+        showToast(result.error || 'Gagal mengaktifkan notifikasi');
+      }
+    }
+    setAdminPushLoading(false);
+  };
 
   // ============= STATS (Overview) =============
   const stats = useMemo(() => {
@@ -2333,6 +2414,41 @@ export default function SellerDashboardPage() {
                   <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100"><span className="block text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Email</span><span className="font-bold text-slate-800 text-sm">{adminSession?.email}</span></div>
                   <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100"><span className="block text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Peran</span><span className="font-bold text-slate-800 text-sm">Administrator Toko</span></div>
                 </div>
+              </div>
+              <div className="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm">
+                <h4 className="font-black text-slate-900 text-sm mb-2">Notifikasi Pesanan Masuk</h4>
+                <p className="text-xs text-slate-400 font-medium mb-5">
+                  Aktifkan di perangkat ini supaya Chrome menampilkan notifikasi detail lengkap setiap ada pesanan baru masuk — pembeli, kontak, alamat, daftar item, total & metode bayar. Notifikasi tetap muncul walau dashboard sedang tidak dibuka.
+                </p>
+                {!adminPushSupported ? (
+                  <div className="bg-slate-50 border border-slate-100 rounded-2xl p-4 text-xs font-bold text-slate-500">
+                    Browser ini tidak mendukung push notification. Coba buka dashboard pakai Chrome.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <button
+                      onClick={toggleAdminPush}
+                      disabled={adminPushLoading}
+                      className={`w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider transition border cursor-pointer disabled:opacity-50 ${
+                        adminPushEnabled
+                          ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border-emerald-100'
+                          : 'bg-orange-600 text-white hover:bg-orange-700 border-orange-600 shadow-md shadow-orange-500/20'
+                      }`}
+                    >
+                      {adminPushLoading ? (
+                        <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin"></span>
+                      ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                          <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+                        </svg>
+                      )}
+                      {adminPushLoading ? 'Memproses...' : adminPushEnabled ? 'Notifikasi Aktif — Matikan' : 'Aktifkan Notifikasi Pesanan'}
+                    </button>
+                    <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
+                      Status izin notifikasi: {adminPushPermission === 'granted' ? '✅ Diizinkan' : adminPushPermission === 'denied' ? '❌ Diblokir — izinkan lewat ikon gembok di address bar lalu refresh' : 'Belum diminta (akan diminta saat mengaktifkan)'}
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm">
                 <h4 className="font-black text-slate-900 text-sm mb-2">Keluar dari Dashboard</h4>

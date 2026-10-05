@@ -106,6 +106,8 @@ export async function subscribeToPush(
 }
 
 // Matikan notifikasi: hapus subscription di browser + di Supabase.
+// endpoint dikirim supaya hanya perangkat INI yang berhenti berlangganan
+// (mis. admin mematikan notifikasi di laptop, HP-nya tetap menerima).
 export async function unsubscribeFromPush(userKey: string): Promise<boolean> {
   try {
     const registration = await navigator.serviceWorker.getRegistration();
@@ -114,7 +116,7 @@ export async function unsubscribeFromPush(userKey: string): Promise<boolean> {
     await fetch('/api/push/subscribe', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userKey }),
+      body: JSON.stringify({ userKey, endpoint: sub?.endpoint }),
     });
     return true;
   } catch {
@@ -136,7 +138,9 @@ export async function isPushSubscribed(): Promise<boolean> {
 
 // Fallback: tampilkan notifikasi langsung dari halaman yang sedang terbuka
 // (dipakai saat realtime/polling mendeteksi perubahan status pesanan).
-export function showLocalNotification(title: string, body: string, url = '/orders') {
+// tag opsional: kalau sama dengan tag notifikasi push lain, Chrome
+// mengganti notifikasinya, bukan menumpuk dua buah.
+export function showLocalNotification(title: string, body: string, url = '/orders', tag?: string) {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
@@ -156,7 +160,7 @@ export function showLocalNotification(title: string, body: string, url = '/order
     body,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: `risolpro-local-${Date.now()}`,
+    tag: tag || `risolpro-local-${Date.now()}`,
     data: { url },
   };
   try {

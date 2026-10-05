@@ -284,6 +284,27 @@ export default function CheckoutPage() {
         console.error('Gagal menyimpan pesanan ke Supabase:', error);
       } else if (data) {
         insertedId = data.id;
+
+        // 🔔 Push "PESANAN MASUK" ke Chrome admin — isi detail pesanan lengkap
+        // (pembeli, alamat, item, total, metode bayar). Server ambil ulang
+        // data dari DB berdasarkan id, payload di bawah cuma cadangan.
+        fetch('/api/push/notify-admin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: data.id,
+            order: {
+              buyer_name: userData.name || '-',
+              phone: userData.phone || '-',
+              address: userData.address || '-',
+              payment_method: 'COD',
+              total_price: totalPayment,
+              status: 'Pending',
+              shipping_option: shippingOption || null,
+              products: cart.map((item) => ({ name: item.name, quantity: item.quantity, price: item.price })),
+            },
+          }),
+        }).catch(() => {});
       }
     } catch (err) {
       console.error('Gagal menyimpan pesanan:', err);
@@ -411,6 +432,28 @@ export default function CheckoutPage() {
         console.error('Gagal menyimpan pesanan QR ke Supabase:', error);
       } else if (data) {
         insertedOrderId = data.id;
+
+        // 🔔 Push "PESANAN MASUK" ke Chrome admin — pesanan QR langsung
+        // nongol supaya admin tahu ada pembayaran yang harus diverifikasi.
+        // Notifikasi dikirim di sini (saat insert), BUKAN saat pembayaran
+        // terverifikasi, karena justru di titik inilah admin perlu bertindak.
+        fetch('/api/push/notify-admin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: data.id,
+            order: {
+              buyer_name: userData.name || '-',
+              phone: userData.phone || '-',
+              address: userData.address || '-',
+              payment_method: 'QR E-Wallet',
+              total_price: totalPayment,
+              status: 'Menunggu Konfirmasi',
+              shipping_option: shippingOption || null,
+              products: cart.map((item) => ({ name: item.name, quantity: item.quantity, price: item.price })),
+            },
+          }),
+        }).catch(() => {});
       }
     } catch (err) {
       console.error('Gagal menyimpan pesanan QR:', err);

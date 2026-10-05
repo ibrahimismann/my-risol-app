@@ -1,7 +1,9 @@
 import { NextRequest } from 'next/server';
 import { getSupabaseAdmin } from '@/Lib/web-push';
 
-// Simpan / hapus push subscription user di tabel Supabase `push_subscriptions`.
+// Simpan / hapus / cek push subscription user di tabel Supabase `push_subscriptions`.
+// GET dipakai dashboard admin untuk tahu apakah endpoint (perangkat) ini
+// sudah terdaftar sebagai penerima notifikasi pesanan masuk.
 
 interface PushSubscriptionJSON {
   endpoint: string;
@@ -43,6 +45,39 @@ export async function POST(req: NextRequest) {
     return Response.json({ ok: true });
   } catch (err) {
     console.error('subscribe error:', err);
+    return Response.json({ error: 'Invalid request' }, { status: 400 });
+  }
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const endpoint = req.nextUrl.searchParams.get('endpoint');
+    if (!endpoint) {
+      return Response.json({ error: 'endpoint is required' }, { status: 400 });
+    }
+
+    const admin = getSupabaseAdmin();
+    if (!admin) {
+      return Response.json({ error: 'Server push storage is not configured' }, { status: 500 });
+    }
+
+    const { data, error } = await admin
+      .from('push_subscriptions')
+      .select('user_key')
+      .eq('endpoint', endpoint)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Failed to check push subscription:', error);
+      return Response.json({ error: 'Gagal memeriksa langganan notifikasi' }, { status: 500 });
+    }
+
+    return Response.json({
+      subscribed: Boolean(data),
+      userKey: data?.user_key || null,
+    });
+  } catch (err) {
+    console.error('subscribe GET error:', err);
     return Response.json({ error: 'Invalid request' }, { status: 400 });
   }
 }
