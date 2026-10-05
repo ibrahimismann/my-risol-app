@@ -8,7 +8,6 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
   isPushSupported,
-  getNotificationPermission,
   showLocalNotification,
 } from '@/Lib/notification-client';
 import {
@@ -1164,13 +1163,11 @@ export default function SellerDashboardPage() {
   const [adminPushEnabled, setAdminPushEnabled] = useState(false);
   const [adminPushLoading, setAdminPushLoading] = useState(false);
   const [adminPushSupported, setAdminPushSupported] = useState(true);
-  const [adminPushPermission, setAdminPushPermission] = useState<string>('default');
 
   // Cek status langganan perangkat ini setelah auth lolos.
   useEffect(() => {
     if (isChecking) return;
     setAdminPushSupported(isPushSupported());
-    setAdminPushPermission(getNotificationPermission());
     if (!isPushSupported()) return;
 
     (async () => {
@@ -1202,7 +1199,6 @@ export default function SellerDashboardPage() {
       const result = await subscribeToPush(ADMIN_PUSH_KEY);
       if (result.ok) {
         setAdminPushEnabled(true);
-        setAdminPushPermission('granted');
         showToast('Notifikasi pesanan masuk aktif untuk perangkat ini');
       } else {
         showToast(result.error || 'Gagal mengaktifkan notifikasi');
@@ -2444,9 +2440,6 @@ export default function SellerDashboardPage() {
                       )}
                       {adminPushLoading ? 'Memproses...' : adminPushEnabled ? 'Notifikasi Aktif — Matikan' : 'Aktifkan Notifikasi Pesanan'}
                     </button>
-                    <p className="text-[10px] text-slate-400 font-medium leading-relaxed">
-                      Status izin notifikasi: {adminPushPermission === 'granted' ? '✅ Diizinkan' : adminPushPermission === 'denied' ? '❌ Diblokir — izinkan lewat ikon gembok di address bar lalu refresh' : 'Belum diminta (akan diminta saat mengaktifkan)'}
-                    </p>
                   </div>
                 )}
               </div>
