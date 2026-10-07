@@ -62,22 +62,22 @@ export function buildAdminOrderNotification(order: OrderLike): AdminOrderNotific
 
   const lines: string[] = [];
 
-  lines.push(`👤 ${order.buyer_name || '-'} • ${order.phone || '-'}`);
-  if (order.address) lines.push(`📍 ${order.address}`);
-  lines.push(`🚚 ${formatShippingLabel(order.shipping_option)}`);
+  lines.push(`Pembeli: ${order.buyer_name || '-'} • ${order.phone || '-'}`);
+  if (order.address) lines.push(`Alamat: ${order.address}`);
+  lines.push(formatShippingLabel(order.shipping_option));
   if (items.length > 0) {
-    lines.push(`📦 ${items.map((it) => `${it.name || 'Produk'} x${it.quantity ?? 1}`).join(', ')}`);
+    lines.push(`Item: ${items.map((it) => `${it.name || 'Produk'} x${it.quantity ?? 1}`).join(', ')}`);
   }
-  lines.push(`💰 Total ${formatRupiah(order.total_price)} • ${order.payment_method || '-'}`);
+  lines.push(`Total ${formatRupiah(order.total_price)} • ${order.payment_method || '-'}`);
 
   if (order.status === 'Menunggu Konfirmasi') {
-    lines.push('⏳ Menunggu verifikasi pembayaran QR — verifikasi di dashboard!');
+    lines.push('Menunggu verifikasi pembayaran QR — verifikasi di dashboard!');
   } else if (order.status) {
-    lines.push(`ℹ️ Status: ${order.status}`);
+    lines.push(`Status: ${order.status}`);
   }
 
   return {
-    title: `🛒 Pesanan Baru #ORD-${id}`,
+    title: `Pesanan Baru #ORD-${id}`,
     body: lines.join('\n'),
     url: `/seller/dashboard?orderId=${id}`,
     // Tag sama dipakai web push & notif lokal → Chrome mengganti

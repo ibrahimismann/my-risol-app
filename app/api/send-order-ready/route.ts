@@ -208,7 +208,7 @@ export async function POST(req: NextRequest) {
 
                       ${infoBox}
 
-                      <!-- 🛒 Rincian Item Pesanan -->
+                      <!-- Rincian Item Pesanan -->
                       ${
                         itemsRows
                           ? `
