@@ -28,6 +28,11 @@ export default function AuthPage() {
   // memindahkan user dari form Daftar ke form Masuk.
   useEffect(() => {
     localStorage.removeItem('user_session');
+    // ?login=1 → langsung tampilkan form Masuk (mis. dari halaman
+    // lupa kata sandi setelah password berhasil diubah)
+    if (new URLSearchParams(window.location.search).get('login') === '1') {
+      setIsLogin(true);
+    }
   }, []);
 
   const handleAuth = async (e: React.FormEvent) => {
@@ -349,6 +354,14 @@ export default function AuthPage() {
                   )}
                 </button>
               </div>
+
+              {isLogin && (
+                <div className="flex justify-end mt-1.5">
+                  <Link href="/auth/lupa-password" className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">
+                    Lupa kata sandi?
+                  </Link>
+                </div>
+              )}
             </div>
 
             <button 
