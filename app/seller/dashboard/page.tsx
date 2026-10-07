@@ -8,6 +8,7 @@ import {
   subscribeToPush,
   unsubscribeFromPush,
   isPushSupported,
+  getNotificationPermission,
   showLocalNotification,
 } from '@/Lib/notification-client';
 import {
@@ -1160,11 +1161,22 @@ export default function SellerDashboardPage() {
   // Admin mengaktifkan web push per perangkat (tab Settings): setiap ada
   // pesanan baru, Chrome menampilkan notifikasi detail pesanan lengkap
   // walau dashboard sedang tidak terbuka.
+  // Kunci localStorage untuk mengingat pilihan admin di perangkat ini.
+  const ADMIN_PUSH_PREF_KEY = 'admin_push_pref';
   const [adminPushEnabled, setAdminPushEnabled] = useState(false);
+  // Preferensi admin tersimpan di localStorage: sekali diaktifkan,
+  // langganan dipulihkan otomatis (browser kehilangan subscription /
+  // baris server dihapus) tanpa perlu dinyalakan ulang manual.
   const [adminPushLoading, setAdminPushLoading] = useState(false);
   const [adminPushSupported, setAdminPushSupported] = useState(true);
 
-  // Cek status langganan perangkat ini setelah auth lolos.
+  // Cek + pulihkan langganan perangkat ini setelah auth lolos.
+  // Preferensi disimpan di localStorage (ADMIN_PUSH_PREF_KEY):
+  // - Browser punya subscription tapi server belum tahu sebagai admin
+  //   (baris dihapus/timpa) → daftarkan ulang ke server.
+  // - Browser kehilangan subscription (clear data, expired) tapi izin
+  //   notifikasi masih aktif → re-subscribe otomatis tanpa perlu
+  //   admin menekan tombol lagi.
   useEffect(() => {
     if (isChecking) return;
     setAdminPushSupported(isPushSupported());
@@ -1174,11 +1186,38 @@ export default function SellerDashboardPage() {
       try {
         const registration = await navigator.serviceWorker.getRegistration();
         const sub = await registration?.pushManager.getSubscription();
-        if (!sub) return;
-        const res = await fetch(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.userKey === ADMIN_PUSH_KEY) setAdminPushEnabled(true);
+
+        if (sub) {
+          const res = await fetch(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.userKey === ADMIN_PUSH_KEY) {
+              setAdminPushEnabled(true);
+              return;
+            }
+          }
+          if (localStorage.getItem(ADMIN_PUSH_PREF_KEY) === '1') {
+            const save = await fetch('/api/push/subscribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ userKey: ADMIN_PUSH_KEY, subscription: sub }),
+            });
+            if (save.ok) setAdminPushEnabled(true);
+          }
+          return;
+        }
+
+        if (
+          localStorage.getItem(ADMIN_PUSH_PREF_KEY) === '1' &&
+          getNotificationPermission() === 'granted'
+        ) {
+          const result = await subscribeToPush(ADMIN_PUSH_KEY);
+          if (result.ok) {
+            setAdminPushEnabled(true);
+          } else {
+            localStorage.removeItem(ADMIN_PUSH_PREF_KEY);
+          }
+        }
       } catch {
         // tidak kritis — toggle tetap bisa dipakai manual
       }
@@ -1189,6 +1228,7 @@ export default function SellerDashboardPage() {
     setAdminPushLoading(true);
     if (adminPushEnabled) {
       const ok = await unsubscribeFromPush(ADMIN_PUSH_KEY);
+      localStorage.removeItem(ADMIN_PUSH_PREF_KEY);
       if (ok) {
         setAdminPushEnabled(false);
         showToast('Notifikasi pesanan masuk dimatikan di perangkat ini');
@@ -1198,6 +1238,7 @@ export default function SellerDashboardPage() {
     } else {
       const result = await subscribeToPush(ADMIN_PUSH_KEY);
       if (result.ok) {
+        localStorage.setItem(ADMIN_PUSH_PREF_KEY, '1');
         setAdminPushEnabled(true);
         showToast('Notifikasi pesanan masuk aktif untuk perangkat ini');
       } else {

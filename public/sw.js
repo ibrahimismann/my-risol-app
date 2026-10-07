@@ -90,10 +90,25 @@ self.addEventListener('pushsubscriptionchange', (event) => {
         return; // tidak bisa re-subscribe — biarkan user aktifkan manual lagi
       }
 
-      // Kirim subscription baru ke server. userKey diambil dari data lama
-      // (disimpan saat subscribe awal) — kalau tidak ada, skip.
-      const userKey = (event.oldSubscription && event.oldSubscription.userKey) || '';
-      if (!userKey) return;
+      // Cari userKey lama di server lewat endpoint subscription lama
+      // (SW tidak bisa baca localStorage, tapi server menyimpan
+      // user_key per endpoint di tabel push_subscriptions).
+      const oldEndpoint = event.oldSubscription && event.oldSubscription.endpoint;
+      let userKey = '';
+      if (oldEndpoint) {
+        try {
+          const check = await fetch(
+            `/api/push/subscribe?endpoint=${encodeURIComponent(oldEndpoint)}`
+          );
+          if (check.ok) {
+            const data = await check.json();
+            userKey = data.userKey || '';
+          }
+        } catch (e) {
+          userKey = '';
+        }
+      }
+      if (!userKey) return; // tidak terdaftar di server — biarkan dashboard memulihkan saat dibuka
       await fetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
