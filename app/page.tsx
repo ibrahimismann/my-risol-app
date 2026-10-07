@@ -1,6 +1,6 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -26,6 +26,42 @@ interface Product {
 
 interface CartItem extends Product {
   quantity: number;
+  addedAt?: number; // ⏱️ kapan booking dimulai (ms sejak epoch)
+}
+
+// ⏱️ Jatah waktu booking per menu di keranjang: 5 menit.
+// Habis waktu → item otomatis keluar dari keranjang dan stok
+// dikembalikan ke database (lihat effect "booking expiry").
+const CART_BOOKING_MS = 5 * 60 * 1000;
+
+// ⏱️ Badge countdown booking untuk satu item keranjang.
+// Komponen terpisah supaya hanya badge ini yang re-render tiap detik.
+function BookingTimer({ addedAt }: { addedAt?: number }) {
+  const calcRemaining = () =>
+    Math.max(0, CART_BOOKING_MS - (Date.now() - (addedAt ?? Date.now())));
+  const [remaining, setRemaining] = useState(calcRemaining);
+  useEffect(() => {
+    const t = setInterval(() => setRemaining(calcRemaining()), 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addedAt]);
+  const totalSec = Math.ceil(remaining / 1000);
+  const mm = Math.floor(totalSec / 60);
+  const ss = String(totalSec % 60).padStart(2, '0');
+  const urgent = totalSec <= 60;
+  return (
+    <span
+      title="Sisa waktu booking — habis, menu otomatis keluar dari keranjang"
+      className={`absolute top-2 right-10 flex items-center gap-1 px-1.5 py-1 rounded-lg text-[9px] font-black tabular-nums border transition-colors ${
+        urgent
+          ? 'bg-red-50 text-red-500 border-red-100 animate-pulse'
+          : 'bg-white text-slate-500 border-slate-200'
+      }`}
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-2.5 h-2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      {mm}:{ss}
+    </span>
+  );
 }
 
 export default function Home() {
@@ -112,7 +148,10 @@ export default function Home() {
       const savedCart = localStorage.getItem(cartKey);
       if (savedCart) {
         try {
-          setCart(JSON.parse(savedCart));
+          const parsed: CartItem[] = JSON.parse(savedCart);
+          // Migrasi: item dari versi sebelumnya belum punya timestamp
+          // booking — beri jatah 5 menit baru sejak keranjang dimuat.
+          setCart(parsed.map((item) => ({ ...item, addedAt: item.addedAt ?? Date.now() })));
         } catch (e) {
           setCart([]);
         }
@@ -692,7 +731,7 @@ export default function Home() {
           item.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
         );
       } else {
-        updatedCart = [...prevCart, { ...product, quantity: 1 }];
+        updatedCart = [...prevCart, { ...product, quantity: 1, addedAt: Date.now() }];
       }
       const cartKey = getCartKey(userSession);
       if (cartKey) localStorage.setItem(cartKey, JSON.stringify(updatedCart));
@@ -805,6 +844,40 @@ export default function Home() {
   };
 
   const [showClearCartConfirm, setShowClearCartConfirm] = useState(false);
+
+  // ⏱️ Booking expiry — cek tiap detik. Item yang habis waktunya
+  // (5 menit sejak pertama kali dimasukkan) otomatis dikeluarkan
+  // dari keranjang dan stoknya dikembalikan ke database. Pakai ref
+  // supaya side effect (toast, update stok) tidak jalan di dalam
+  // updater state (React bisa memanggil updater dua kali di dev).
+  const cartRef = useRef<CartItem[]>(cart);
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const prev = cartRef.current;
+      if (prev.length === 0) return;
+      const expired = prev.filter((i) => i.addedAt != null && now - i.addedAt >= CART_BOOKING_MS);
+      if (expired.length === 0) return;
+      const remaining = prev.filter((i) => i.addedAt == null || now - i.addedAt < CART_BOOKING_MS);
+      cartRef.current = remaining;
+      setCart(remaining);
+      const cartKey = getCartKey(userSession);
+      if (cartKey) localStorage.setItem(cartKey, JSON.stringify(remaining));
+      expired.forEach((item) => {
+        const qty = item.quantity ?? 0;
+        if (qty > 0) updateProductStock(item.id, qty).catch(() => {});
+      });
+      const desc = expired.length === 1 ? expired[0].name : `${expired.length} menu`;
+      showToast(`Booking ${desc} habis (5 menit) — dikeluarkan dari keranjang, stok dikembalikan.`);
+    }, 1000);
+    return () => clearInterval(timer);
+    // updateProductStock/getCartKey hanya pakai setter stabil &
+    // import supabase; userSession di-refresh tiap sesi berubah.
+  }, [userSession]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -2098,6 +2171,9 @@ export default function Home() {
                           </span>
                         </div>
                       </div>
+
+                      {/* ⏱️ Timer booking 5 menit — di samping ikon sampah */}
+                      <BookingTimer addedAt={item.addedAt} />
 
                       {/* Tombol Hapus — selalu terlihat di mobile (tidak ada hover),
                           di desktop tetap muncul saat hover kartu */}
