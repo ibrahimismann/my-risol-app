@@ -79,7 +79,12 @@ export function buildAdminOrderNotification(order: OrderLike): AdminOrderNotific
   return {
     title: `Pesanan Baru #ORD-${id}`,
     body: lines.join('\n'),
-    url: `/seller/dashboard?orderId=${id}`,
+    // Deep link: saat admin mengklik notifikasi ini, dia mendarat LANGSUNG
+    // di tab "Kelola Pesanan" dengan detail pesanan terkait terbuka.
+    // Ini penting untuk pembayaran QR E-Wallet — pesanan berstatus
+    // "Menunggu Konfirmasi" harus diverifikasi admin dulu sebelum pembeli
+    // bisa menerima struk, jadi admin tidak boleh harus mencari manual.
+    url: `/seller/dashboard?tab=orders&orderId=${id}`,
     // Tag sama dipakai web push & notif lokal → Chrome mengganti
     // (bukan menumpuk dua notifikasi) kalau keduanya terkirim.
     tag: `admin-order-${id}`,

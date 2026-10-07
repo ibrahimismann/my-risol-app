@@ -1,6 +1,6 @@
 // app/seller/dashboard/page.tsx
 'use client';
-import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -1066,6 +1066,53 @@ export default function SellerDashboardPage() {
       fetchRegisteredUsers();
     }
   }, [isChecking]);
+
+  // ============= DEEP LINK DARI NOTIFIKASI "PESANAN MASUK" =============
+  // Notifikasi admin (web push & notif lokal) membuka
+  // /seller/dashboard?tab=orders&orderId=123 supaya admin mendarat
+  // LANGSUNG di tab "Kelola Pesanan" dengan detail pesanan terkait
+  // terbuka — penting untuk pembayaran QR E-Wallet yang harus diverifikasi
+  // admin dulu sebelum pembeli menerima struk pembelian.
+  //
+  // Sengaja membaca window.location.search di dalam effect (bukan
+  // useSearchParams) supaya halaman ini tetap bisa dirender statis tanpa
+  // wajib dibungkus Suspense boundary.
+  const deepLinkHandled = useRef(false);
+  const [highlightOrderId, setHighlightOrderId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (isChecking || loadingOrders || deepLinkHandled.current) return;
+    if (typeof window === 'undefined') return;
+
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const orderIdRaw = params.get('orderId');
+    if (!tabParam && !orderIdRaw) return;
+
+    const validTabs: Tab[] = ['overview', 'products', 'orders', 'customers', 'settings'];
+    // Deep link tanpa tab (mis. hanya ?orderId=) selalu menuju Kelola Pesanan.
+    setActiveTab(tabParam && validTabs.includes(tabParam as Tab) ? (tabParam as Tab) : 'orders');
+    deepLinkHandled.current = true;
+
+    const orderIdNum = orderIdRaw ? Number(orderIdRaw) : NaN;
+    if (!orderIdRaw || Number.isNaN(orderIdNum)) return;
+
+    // Pastikan pesanan yang dituju tidak tersaring keluar dari tabel.
+    setStatusFilter('Semua');
+    setPaymentFilter('Semua');
+    setOrderSearch('');
+    setDateFilter('all');
+    setHighlightOrderId(orderIdNum);
+
+    const target = orders.find((o) => o.id === orderIdNum);
+    if (target) {
+      setViewingOrder(target);
+    } else {
+      showToast(`Pesanan #ORD-${orderIdNum} tidak ditemukan`);
+    }
+    // Dijalankan sekali setelah data pesanan selesai dimuat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isChecking, loadingOrders, orders]);
 
   // ============= REALTIME + AUTO-REFRESH =============
   // Dashboard admin harus selalu menampilkan data TERKINI tanpa refresh manual:
@@ -2303,7 +2350,7 @@ export default function SellerDashboardPage() {
                       </thead>
                       <tbody>
                         {filteredOrders.map((o) => (
-                          <tr key={o.id} className={`border-t border-slate-50 hover:bg-slate-50/60 transition ${selectedOrderIds.includes(o.id) ? 'bg-orange-50/40' : ''}`}>
+                          <tr key={o.id} className={`border-t border-slate-50 hover:bg-slate-50/60 transition ${selectedOrderIds.includes(o.id) ? 'bg-orange-50/40' : ''} ${highlightOrderId === o.id ? 'bg-amber-50 border-l-4 border-l-amber-400' : ''}`}>
                             <td className="px-4 py-4">
                               <input type="checkbox" checked={selectedOrderIds.includes(o.id)} onChange={() => toggleSelectOrder(o.id)} className="rounded cursor-pointer" />
                             </td>
