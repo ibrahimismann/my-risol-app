@@ -21,7 +21,7 @@ type PaymentMethod = 'COD' | 'QREWALLET' | null;
 type CheckoutStage = 'form' | 'qrewallet_waiting' | 'receipt';
 
 export default function CheckoutPage() {
-  // 🛡️ Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
+  // Penjaga sesi — kalau akun ini dihapus admin, user otomatis keluar
   // dan seluruh datanya dibersihkan (lihat Lib/session-guard.ts).
   useSessionGuard();
   const router = useRouter();
