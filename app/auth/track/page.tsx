@@ -188,7 +188,16 @@ export default function SellerDashboardPage() {
     setLoadingOrders(false);
   };
 
+  // 🔒 Status "Selesai" bersifat FINAL: tidak bisa diubah lagi oleh admin.
+  const isOrderLocked = (status?: string | null) => status === 'Selesai';
+
   const updateOrderStatus = async (id: number, newStatus: string) => {
+    // Tolak lebih awal pakai status yang tampil di UI.
+    if (isOrderLocked(orders.find((o) => o.id === id)?.status)) {
+      showToast(`Pesanan #ORD-${id} sudah selesai dan tidak bisa diubah lagi.`);
+      return;
+    }
+
     setUpdatingOrderId(id);
     const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', id);
     if (error) {
@@ -610,7 +619,7 @@ export default function SellerDashboardPage() {
                             <td className="px-6 py-4 font-bold text-orange-600 whitespace-nowrap">Rp {Number(o.total_price).toLocaleString('id-ID')}</td>
                             <td className="px-6 py-4 text-slate-400 font-medium whitespace-nowrap">{new Date(o.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</td>
                             <td className="px-6 py-4">
-                              <select value={o.status} disabled={updatingOrderId === o.id} onChange={(e) => updateOrderStatus(o.id, e.target.value)} className={`text-[10px] font-black px-2.5 py-1.5 rounded-full border cursor-pointer focus:outline-none disabled:opacity-50 ${statusBadgeClass(o.status)}`}>
+                              <select value={o.status} disabled={updatingOrderId === o.id || isOrderLocked(o.status)} title={isOrderLocked(o.status) ? 'Pesanan sudah selesai — status dikunci' : undefined} onChange={(e) => updateOrderStatus(o.id, e.target.value)} className={`text-[10px] font-black px-2.5 py-1.5 rounded-full border cursor-pointer focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed ${statusBadgeClass(o.status)}`}>
                                 <option value="Pending">Pending</option><option value="Diproses">Diproses</option><option value="Selesai">Selesai</option>
                               </select>
                             </td>

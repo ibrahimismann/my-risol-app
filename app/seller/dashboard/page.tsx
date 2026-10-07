@@ -717,10 +717,20 @@ export default function SellerDashboardPage() {
     setUpdatingOrderId(null);
   };
 
+  // 🔒 Status "Selesai" bersifat FINAL: begitu pesanan selesai, admin tidak
+  // boleh mengubah statusnya lagi (mis. dibalik jadi "Diproses"/"Pending").
+  const isOrderLocked = (status?: string | null) => status === 'Selesai';
+
   const updateOrderStatus = async (id: number | string, newStatus: string) => {
     const numericId = typeof id === 'string' ? Number(id) : id;
     if (isNaN(numericId)) {
       showToast('ID pesanan tidak valid');
+      return;
+    }
+
+    // Tolak lebih awal pakai status yang tampil di UI.
+    if (isOrderLocked(orders.find((o) => o.id === numericId)?.status)) {
+      showToast(`Pesanan #ORD-${numericId} sudah selesai dan tidak bisa diubah lagi.`);
       return;
     }
 
@@ -734,6 +744,14 @@ export default function SellerDashboardPage() {
       .eq('id', numericId)
       .single();
     const targetOrder = orderData || orders.find((o) => o.id === numericId);
+
+    // Backstop: pakai status terbaru dari DB (bisa saja baru diubah di
+    // perangkat lain) sebelum benar-benar menulis ke database.
+    if (isOrderLocked(targetOrder?.status)) {
+      setUpdatingOrderId(null);
+      showToast(`Pesanan #ORD-${numericId} sudah selesai dan tidak bisa diubah lagi.`);
+      return;
+    }
 
     const { error } = await supabase.from('orders').update({ status: newStatus }).eq('id', numericId);
 
@@ -794,16 +812,33 @@ export default function SellerDashboardPage() {
 
   const bulkUpdateStatus = async (newStatus: string) => {
     if (selectedOrderIds.length === 0) return;
+
+    // 🔒 Lewati pesanan yang sudah "Selesai" — statusnya final, tidak boleh
+    // ikut terubah oleh aksi massal.
+    const lockedIds = selectedOrderIds.filter((id) =>
+      isOrderLocked(orders.find((o) => o.id === id)?.status)
+    );
+    const targetIds = selectedOrderIds.filter((id) => !lockedIds.includes(id));
+
+    if (targetIds.length === 0) {
+      showToast('Pesanan yang dipilih sudah berstatus "Selesai" dan tidak bisa diubah lagi.');
+      return;
+    }
+
     setBulkUpdating(true);
-    const { error } = await supabase.from('orders').update({ status: newStatus }).in('id', selectedOrderIds);
+    const { error } = await supabase.from('orders').update({ status: newStatus }).in('id', targetIds);
     if (error) {
       showToast('Gagal memperbarui pesanan terpilih');
     } else {
-      setOrders((prev) => prev.map((o) => (selectedOrderIds.includes(o.id) ? { ...o, status: newStatus } : o)));
-      showToast(`${selectedOrderIds.length} pesanan diperbarui menjadi "${newStatus}"`);
+      setOrders((prev) => prev.map((o) => (targetIds.includes(o.id) ? { ...o, status: newStatus } : o)));
+      showToast(
+        lockedIds.length > 0
+          ? `${targetIds.length} pesanan diperbarui menjadi "${newStatus}" • ${lockedIds.length} dilewati (sudah selesai)`
+          : `${targetIds.length} pesanan diperbarui menjadi "${newStatus}"`
+      );
       // Simpan notifikasi untuk setiap pesanan yang di-update
       const statusText = newStatus === 'Diproses' ? 'sedang diproses' : newStatus === 'Selesai' ? 'telah selesai' : newStatus;
-      selectedOrderIds.forEach((orderId) => {
+      targetIds.forEach((orderId) => {
         const order = orders.find((o) => o.id === orderId);
         if (order?.phone) {
           const notifKey = `notifications_${order.phone}`;
@@ -821,13 +856,13 @@ export default function SellerDashboardPage() {
       });
       // Kirim email notifikasi untuk setiap pesanan yang diselesaikan
       if (newStatus === 'Selesai') {
-        selectedOrderIds.forEach((orderId) => {
+        targetIds.forEach((orderId) => {
           const order = orders.find((o) => o.id === orderId);
           if (order) sendOrderReadyEmail(order);
         });
       }
       // 🔔 Push notification ke HP pembeli untuk setiap pesanan terpilih
-      selectedOrderIds.forEach((orderId) => {
+      targetIds.forEach((orderId) => {
         const order = orders.find((o) => o.id === orderId);
         if (order) sendOrderPush(order, newStatus);
       });
@@ -2862,17 +2897,32 @@ export default function SellerDashboardPage() {
 
               <div>
                 <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-2">Ubah Status</p>
+                {/* 🔒 Pesanan "Selesai" dikunci — tombol status dinonaktifkan. */}
                 <div className="grid grid-cols-3 gap-2">
-                  {['Pending', 'Diproses', 'Selesai'].map((s) => (
-                    <button
-                      key={s}
-                      onClick={() => { updateOrderStatus(viewingOrder.id, s); setViewingOrder({ ...viewingOrder, status: s }); }}
-                      className={`py-2.5 rounded-xl text-[10px] font-black border transition cursor-pointer ${viewingOrder.status === s ? statusBadgeClass(s) : 'border-slate-200 text-slate-400 hover:bg-slate-50'}`}
-                    >
-                      {s}
-                    </button>
-                  ))}
+                  {['Pending', 'Diproses', 'Selesai'].map((s) => {
+                    const locked = isOrderLocked(viewingOrder.status);
+                    return (
+                      <button
+                        key={s}
+                        disabled={locked}
+                        onClick={() => {
+                          if (locked) return;
+                          updateOrderStatus(viewingOrder.id, s);
+                          setViewingOrder({ ...viewingOrder, status: s });
+                        }}
+                        className={`py-2.5 rounded-xl text-[10px] font-black border transition ${locked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${viewingOrder.status === s ? statusBadgeClass(s) : 'border-slate-200 text-slate-400 hover:bg-slate-50'}`}
+                      >
+                        {s}
+                      </button>
+                    );
+                  })}
                 </div>
+                {isOrderLocked(viewingOrder.status) && (
+                  <p className="mt-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2 flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3 shrink-0" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                    Pesanan sudah selesai — status dikunci dan tidak bisa diubah lagi.
+                  </p>
+                )}
               </div>
 
               {viewingOrder.phone && (
