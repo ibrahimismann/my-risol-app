@@ -425,12 +425,63 @@ export default function SellerDashboardPage() {
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
 
+  // 🗄️ ARSIP LOKAL PEMBELI — jalankan SEBELUM pesanan dihapus dari DB.
+  // Pesanan yang diarsipkan ke localStorage milik pembeli (kunci per HP)
+  // tetap bisa dilihat dia di /orders walaupun admin menghapusnya dari
+  // dashboard. Diarsipkan DI SINI (saat admin menghapus) supaya tetap
+  // jalan walau halaman /orders pembeli belum pernah dibuka sekali pun.
+  const archiveOrdersForUsers = (rows: Order[]) => {
+    const byPhone = new Map<string, Order[]>();
+    rows.forEach((o) => {
+      if (!o?.phone) return;
+      const list = byPhone.get(o.phone) || [];
+      list.push(o);
+      byPhone.set(o.phone, list);
+    });
+    byPhone.forEach((list, phone) => {
+      try {
+        const key = `orders_cache_${phone}`;
+        const parsed: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+        const base: Order[] = Array.isArray(parsed) ? (parsed as Order[]) : [];
+        // UPSERT — jangan cuma nambah baris baru. Kalau pesanan sudah ada
+        // di cache, baris dari dashboard (langsung dari DB, status terakhir
+        // mis. "Selesai") HARUS menimpa cache. Dulu baris lama dipertahankan
+        // → status basi "Pending" yang tersimpan walau admin sudah
+        // mengubahnya ke "Selesai" sebelum menghapus.
+        const incoming = new Map(list.map((o) => [o.id, o]));
+        const existingIds = new Set(base.map((c) => c.id));
+        const merged = [
+          ...base.map((c) => (incoming.get(c.id) ?? c)),
+          ...list.filter((o) => !existingIds.has(o.id)),
+        ].sort(
+          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
+        localStorage.setItem(key, JSON.stringify(merged));
+      } catch {
+        // localStorage penuh/tidak tersedia — arsip dilewati, hapus tetap jalan
+      }
+    });
+  };
+
   // ============= DELETE ORDER =============
   const [deletingOrderId, setDeletingOrderId] = useState<number | null>(null);
   const [deleteOrderTarget, setDeleteOrderTarget] = useState<Order | null>(null);
 
   const confirmDeleteOrder = async () => {
     if (!deleteOrderTarget) return;
+    // 🗄️ Arsipkan SEBELUM hapus — pakai baris TERBARU dari DB, bukan
+    // salinan modal detail yang bisa basi, supaya status final
+    // (mis. "Selesai") yang ikut tersimpan di arsip pembeli.
+    try {
+      const { data: fresh } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', deleteOrderTarget.id)
+        .maybeSingle();
+      archiveOrdersForUsers([fresh ? (fresh as Order) : deleteOrderTarget]);
+    } catch {
+      archiveOrdersForUsers([deleteOrderTarget]);
+    }
     setDeletingOrderId(deleteOrderTarget.id);
     const { error } = await supabase.from('orders').delete().eq('id', deleteOrderTarget.id);
     if (error) {
@@ -451,15 +502,40 @@ export default function SellerDashboardPage() {
   const confirmDeleteCustomer = async () => {
     if (!deleteCustomerTarget) return;
     setDeletingCustomerPhone(deleteCustomerTarget.phone);
+    // 🗄️ Arsipkan riwayat pesanannya ke localStorage pembeli SEBELUM dihapus
+    archiveOrdersForUsers(orders.filter((o) => o.phone === deleteCustomerTarget.phone));
     // Hapus semua pesanan milik pelanggan ini dari Supabase
-    const { error } = await supabase.from('orders').delete().eq('phone', deleteCustomerTarget.phone);
+    const { error: ordersError } = await supabase.from('orders').delete().eq('phone', deleteCustomerTarget.phone);
+
     // Hapus dari Supabase juga
+    const { error: usersError } = await supabase.from('app_users').delete().eq('phone', deleteCustomerTarget.phone);
+
+    // ⚠️ Hapus juga riwayat OTP yang sudah di-generate sebelumnya.
+    // Kalau tidak, akun yang dihapus tetap bisa lanjut ke step kedua
+    // (verifikasi OTP) karena kode lama masih ada di password_reset_otps.
+    // Dijalankan lewat API route — service role key tidak boleh sampai ke browser.
+    let otpError: unknown = null;
     try {
-      await supabase.from('app_users').delete().eq('phone', deleteCustomerTarget.phone);
+      const otpRes = await fetch('/api/seller/delete-reset-otps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phones: [deleteCustomerTarget.phone] }),
+      });
+      if (!otpRes.ok) otpError = new Error('Gagal menghapus riwayat OTP (HTTP ' + otpRes.status + ')');
+    } catch (err) {
+      otpError = err;
+    }
+
+    try {
       setRegisteredUsers((prev) => prev.filter((u: any) => u.phone !== deleteCustomerTarget.phone));
     } catch {}
-    if (error) {
-      showToast('Gagal menghapus data pelanggan');
+
+    if (ordersError || usersError || otpError) {
+      console.error('Gagal hapus data pelanggan:', ordersError, usersError, otpError);
+    }
+
+    if (ordersError || usersError) {
+      showToast('Gagal menghapus data pelanggan. Silakan coba lagi.');
     } else {
       setOrders((prev) => prev.filter((o) => o.phone !== deleteCustomerTarget.phone));
       setViewingCustomer(null);
@@ -481,14 +557,35 @@ export default function SellerDashboardPage() {
   const bulkDeleteCustomers = async () => {
     if (selectedCustomerPhones.length === 0) return;
     setBulkDeletingCustomers(true);
-    const { error } = await supabase.from('orders').delete().in('phone', selectedCustomerPhones);
+    // 🗄️ Arsipkan riwayat pesanan mereka ke localStorage masing-masing
+    archiveOrdersForUsers(orders.filter((o) => selectedCustomerPhones.includes(o.phone)));
+    const { error: ordersError } = await supabase.from('orders').delete().in('phone', selectedCustomerPhones);
     // Hapus dari Supabase juga
+    const { error: usersError } = await supabase.from('app_users').delete().in('phone', selectedCustomerPhones);
+    // ⚠️ Hapus juga riwayat OTP yang sudah terbitkan.
+    // Lewat API route — service role key tidak boleh sampai ke browser.
+    let otpError: unknown = null;
     try {
-      await supabase.from('app_users').delete().in('phone', selectedCustomerPhones);
+      const otpRes = await fetch('/api/seller/delete-reset-otps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phones: selectedCustomerPhones }),
+      });
+      if (!otpRes.ok) otpError = new Error('Gagal menghapus riwayat OTP (HTTP ' + otpRes.status + ')');
+    } catch (err) {
+      otpError = err;
+    }
+
+    try {
       setRegisteredUsers((prev) => prev.filter((u: any) => !selectedCustomerPhones.includes(u.phone)));
     } catch {}
-    if (error) {
-      showToast('Gagal menghapus pelanggan terpilih');
+
+    if (ordersError || usersError || otpError) {
+      console.error('Gagal hapus pelanggan terpilih:', ordersError, usersError, otpError);
+    }
+
+    if (ordersError || usersError) {
+      showToast('Gagal menghapus pelanggan terpilih. Silakan coba lagi.');
     } else {
       setOrders((prev) => prev.filter((o) => !selectedCustomerPhones.includes(o.phone)));
       showToast(`${selectedCustomerPhones.length} pelanggan berhasil dihapus`);
@@ -882,6 +979,21 @@ export default function SellerDashboardPage() {
   const bulkDeleteOrders = async () => {
     if (selectedOrderIds.length === 0) return;
     setBulkDeletingOrders(true);
+    // 🗄️ Arsipkan SEBELUM hapus — pakai baris TERBARU dari DB supaya
+    // status final ikut tersimpan, bukan salinan state yang bisa basi.
+    try {
+      const { data: fresh } = await supabase
+        .from('orders')
+        .select('*')
+        .in('id', selectedOrderIds);
+      archiveOrdersForUsers(
+        fresh && fresh.length > 0
+          ? (fresh as Order[])
+          : orders.filter((o) => selectedOrderIds.includes(o.id))
+      );
+    } catch {
+      archiveOrdersForUsers(orders.filter((o) => selectedOrderIds.includes(o.id)));
+    }
     const { error } = await supabase.from('orders').delete().in('id', selectedOrderIds);
     if (error) {
       showToast('Gagal menghapus pesanan terpilih');
@@ -1495,7 +1607,13 @@ export default function SellerDashboardPage() {
 
   // ============= NOTIFIKASI PESANAN BARU =============
   const [showNotifications, setShowNotifications] = useState(false);
-  const pendingOrdersList = useMemo(() => orders.filter((o) => o.status === 'Pending').slice(0, 8), [orders]);
+  // Lonceng tidak hanya untuk COD ("Pending") — pembayaran QR E-Wallet
+  // berstatus "Menunggu Konfirmasi" juga WAJIB muncul, justru di titik itu
+  // admin perlu bertindak (verifikasi pembayaran QR).
+  const pendingOrdersList = useMemo(
+    () => orders.filter((o) => o.status === 'Pending' || o.status === 'Menunggu Konfirmasi').slice(0, 8),
+    [orders]
+  );
 
   const navItems: { id: Tab; label: string; icon: ReactNode }[] = [
     {
@@ -1725,7 +1843,7 @@ export default function SellerDashboardPage() {
               <button
                 onClick={() => setShowNotifications((v) => !v)}
                 className="relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
-                title="Notifikasi pesanan pending"
+                title="Notifikasi pesanan menunggu diproses"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5 text-slate-600">
                   <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
@@ -1751,13 +1869,13 @@ export default function SellerDashboardPage() {
                               <p className="text-xs font-bold text-slate-800 truncate">#{o.id} — {o.buyer_name}</p>
                               <p className="text-[10px] text-slate-400 font-medium">Rp {Number(o.total_price).toLocaleString('id-ID')}</p>
                             </div>
-                            <span className="text-[9px] font-black text-amber-600 bg-amber-50 px-2 py-1 rounded-full shrink-0">Pending</span>
+                            <span className={`text-[9px] font-black px-2 py-1 rounded-full shrink-0 ${o.status === 'Menunggu Konfirmasi' ? 'text-orange-600 bg-orange-50' : 'text-amber-600 bg-amber-50'}`}>{o.status}</span>
                           </button>
                         ))
                       )}
                     </div>
                     {pendingOrdersList.length > 0 && (
-                      <button onClick={() => { setActiveTab('orders'); setStatusFilter('Pending'); setShowNotifications(false); }} className="w-full text-center text-xs font-black text-orange-600 hover:bg-orange-50 py-3 transition cursor-pointer">Lihat Semua</button>
+                      <button onClick={() => { setActiveTab('orders'); setStatusFilter('Semua'); setShowNotifications(false); }} className="w-full text-center text-xs font-black text-orange-600 hover:bg-orange-50 py-3 transition cursor-pointer">Lihat Semua</button>
                     )}
                   </div>
                 </>

@@ -7,7 +7,7 @@ import Link from 'next/link';
 type Step = 'email' | 'otp' | 'password';
 
 const STEP_LABELS = ['Email', 'Kode OTP', 'Password Baru'];
-const RESEND_COOLDOWN = 60;
+const RESEND_COOLDOWN = 17;
 
 export default function LupaPasswordPage() {
   const [step, setStep] = useState<Step>('email');
@@ -53,7 +53,16 @@ export default function LupaPasswordPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal mengirim kode OTP. Coba lagi.');
+        // Anti-spam: mulai hitung mundur di setiap percobaan kirim.
+        // Kalau server balas 429, pakai retryAfter dari server supaya
+        // hitungan mundur client & server selalu sinkron.
+        setResendIn(data.retryAfter || RESEND_COOLDOWN);
+        // Email tidak terdaftar / tidak dikenal → jangan lanjut ke step dua.
+        if (res.status === 404) {
+          setErrorMsg('Email tidak terdaftar atau tidak dikenal di sistem.');
+        } else {
+          setErrorMsg(data.error || 'Gagal mengirim kode OTP. Coba lagi.');
+        }
         return;
       }
       setSuccessMsg(data.message);
@@ -86,7 +95,14 @@ export default function LupaPasswordPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Kode OTP tidak valid.');
+        // Akun dihapus admin / tidak ada lagi → jangan lanjut ke step dua
+        if (res.status === 404) {
+          setErrorMsg('Akun tidak ditemukan atau telah dihapus admin. Silakan daftar kembali.');
+        } else if (data.error === 'Akun tidak ditemukan atau telah dihapus admin. Silakan daftar kembali.') {
+          setErrorMsg('Akun tidak ditemukan atau telah dihapus admin. Silakan daftar kembali.');
+        } else {
+          setErrorMsg(data.error || 'Kode OTP tidak valid.');
+        }
         setOtp(Array(6).fill(''));
         setTimeout(() => otpRefs.current[0]?.focus(), 100);
         // Kode kedaluwarsa → kembali ke langkah email
@@ -235,7 +251,15 @@ export default function LupaPasswordPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal mengirim ulang kode OTP.');
+        // 429 dari server → hidupkan ulang hitung mundur sesuai retryAfter
+        // supaya tombol tidak bisa diklik lagi saat server masih memblokir.
+        setResendIn(data.retryAfter || RESEND_COOLDOWN);
+        // Email tidak terdaftar / tidak dikenal → jangan lanjut ke step dua.
+        if (res.status === 404) {
+          setErrorMsg('Email tidak terdaftar atau tidak dikenal di sistem.');
+        } else {
+          setErrorMsg(data.error || 'Gagal mengirim ulang kode OTP.');
+        }
         return;
       }
       setSuccessMsg(data.message);
@@ -352,11 +376,26 @@ export default function LupaPasswordPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || resendIn > 0}
                 className="w-full flex items-center justify-center gap-2 bg-orange-600 text-white py-3.5 rounded-2xl font-black text-xs uppercase tracking-wider hover:bg-orange-700 transition shadow-lg shadow-orange-500/20 disabled:opacity-50 mt-2"
               >
-                {loading ? 'Mengirim...' : 'Kirim Kode OTP'}
+                {loading ? 'Mengirim...' : resendIn > 0 ? `Tunggu ${resendIn} detik...` : 'Kirim Kode OTP'}
               </button>
+
+              {/* Bar hitung mundur anti-spam — menyusut tiap detik */}
+              {resendIn > 0 && !loading && (
+                <div className="mt-3" aria-hidden="true">
+                  <div className="h-1.5 w-full bg-orange-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-gradient-to-r from-orange-600 to-amber-500 rounded-full transition-all duration-1000 ease-linear"
+                      style={{ width: `${Math.max(0, (resendIn / RESEND_COOLDOWN) * 100)}%` }}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-center text-[10px] text-slate-400 font-bold">
+                    Bisa kirim lagi dalam <span className="text-orange-600">{resendIn} detik</span>
+                  </p>
+                </div>
+              )}
             </form>
           )}
 

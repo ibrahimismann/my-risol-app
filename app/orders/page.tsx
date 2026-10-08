@@ -84,7 +84,7 @@ function OrdersContent() {
 
   // ============= NOTIFICATIONS =============
   interface Notification {
-    id: number;
+    id: number | string;
     orderId: number;
     message: string;
     status: string;
@@ -99,7 +99,10 @@ function OrdersContent() {
     try {
       const notifKey = `notifications_${userSession.phone}`;
       const data = JSON.parse(localStorage.getItem(notifKey) || '[]');
-      setNotifications(Array.isArray(data) ? data : []);
+      // Dedupe id — pengaman untuk data lama yang mengandung duplikat
+      setNotifications(Array.isArray(data)
+        ? data.filter((n: Notification, i: number, arr: Notification[]) => arr.findIndex((x) => x.id === n.id) === i)
+        : []);
     } catch {
       setNotifications([]);
     }
@@ -150,14 +153,22 @@ function OrdersContent() {
           const alreadyNotified = existing.some((n: any) => n.orderId === o.id && n.status === o.status);
           if (!alreadyNotified) {
             existing.unshift({
-              id: Date.now() + o.id,
+              // id unik string — dulu `Date.now() + o.id` (number) bisa
+              // kembar kalau polling & realtime menulis di milidetik yang
+              // sama, bikin React error "two children with the same key".
+              id: `${Date.now()}-${o.id}-${Math.random().toString(36).slice(2, 8)}`,
               orderId: o.id,
               message: `Pesanan #ORD-${o.id} ${statusText}!`,
               status: o.status,
               read: false,
               createdAt: new Date().toISOString(),
             });
-            localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+            // Dedupe sebelum simpan: race polling 30 detik vs callback
+            // realtime yang jalan bersamaan bisa bikin notifikasi ganda.
+            const deduped = existing
+              .filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i)
+              .filter((n, i, arr) => arr.findIndex((x) => x.orderId === n.orderId && x.status === n.status) === i);
+            localStorage.setItem(notifKey, JSON.stringify(deduped.slice(0, 20)));
             // 🔔 Fallback: notifikasi sistem saat halaman orders terbuka
             showLocalNotification(
               `Pesanan #ORD-${o.id} ${statusText}!`,
@@ -173,6 +184,21 @@ function OrdersContent() {
       if (hasChanges) {
         const updated: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
         setNotifications(updated);
+        // 🔄 Sinkronkan status terbaru ke state & arsip lokal SEBELUM
+        // admin menghapus pesanan — supaya salinan arsip tidak
+        // menyimpan status basi "Pending". Pesanan yang sudah dihapus
+        // admin tidak ada lagi di currentStatuses → arsipnya utuh.
+        setOrders((prev) => prev.map((o) => (currentStatuses[o.id] ? { ...o, status: currentStatuses[o.id] } : o)));
+        try {
+          const cacheKey = `orders_cache_${userSession.phone}`;
+          const cached: Order[] = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+          if (Array.isArray(cached)) {
+            localStorage.setItem(
+              cacheKey,
+              JSON.stringify(cached.map((c) => (currentStatuses[c.id] ? { ...c, status: currentStatuses[c.id] } : c)))
+            );
+          }
+        } catch {}
       }
     };
 
@@ -197,6 +223,7 @@ function OrdersContent() {
   const fetchOrders = async () => {
     if (!userSession?.phone) return;
     setLoadingOrders(true);
+    const cacheKey = `orders_cache_${userSession.phone}`;
     const { data, error } = await supabase
       .from('orders')
       .select('*')
@@ -204,8 +231,26 @@ function OrdersContent() {
       .order('created_at', { ascending: false });
     if (error) {
       showToast('Gagal memuat data pesanan');
+      // 🗄️ Server gagal → tampilkan arsip lokal supaya riwayat tetap terlihat
+      try {
+        const cached: Order[] = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+        if (Array.isArray(cached) && cached.length > 0) setOrders(cached);
+      } catch {}
     } else {
-      setOrders(data || []);
+      const serverOrders: Order[] = data || [];
+      let cached: Order[] = [];
+      try { cached = JSON.parse(localStorage.getItem(cacheKey) || '[]'); } catch {}
+      // 🗄️ Arsip lokal: pesanan yang sudah tidak ada di server (dihapus
+      // admin) tapi masih ada di cache — tetap ditampilkan, karena yang
+      // menghapusnya bukan user sendiri. Pesanan yang dihapus USER sendiri
+      // sudah dibuang dari cache di confirmDeleteOrder, jadi tidak muncul lagi.
+      const serverIds = new Set(serverOrders.map((o) => o.id));
+      const archived = (Array.isArray(cached) ? cached : []).filter((o) => !serverIds.has(o.id));
+      const merged = [...serverOrders, ...archived].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+      setOrders(merged);
+      try { localStorage.setItem(cacheKey, JSON.stringify(merged)); } catch {}
     }
     setLoadingOrders(false);
   };
@@ -251,6 +296,18 @@ function OrdersContent() {
       showToast('Gagal menghapus pesanan');
     } else {
       setOrders((prev) => prev.filter((o) => o.id !== deleteTarget.id));
+
+      // 🗑️ Pesanan dihapus USER SENDIRI → buang juga dari arsip lokal,
+      // supaya tidak dihidupkan kembali oleh merge di fetchOrders.
+      if (userSession?.phone) {
+        try {
+          const cacheKey = `orders_cache_${userSession.phone}`;
+          const cached: Order[] = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+          if (Array.isArray(cached)) {
+            localStorage.setItem(cacheKey, JSON.stringify(cached.filter((o) => o.id !== deleteTarget.id)));
+          }
+        } catch {}
+      }
 
       // 🔕 Pesanan dihapus → buang juga notifikasi lonceng untuk pesanan ini,
       // biar gak nyimpen notif "menunggu konfirmasi" dari QR E-Wallet yang

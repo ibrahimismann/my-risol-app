@@ -6,12 +6,19 @@ import { sendGmail, emailErrorResponse } from '@/Lib/mailer';
 // SMTP handshake + relay bisa lambat di cold start.
 export const maxDuration = 30;
 
-// Kode OTP berlaku 10 menit, jeda kirim ulang 60 detik.
+// Kode OTP berlaku 10 menit, jeda kirim ulang 17 detik (anti-spam).
 const OTP_TTL_MS = 10 * 60 * 1000;
-const RESEND_COOLDOWN_MS = 60 * 1000;
+const RESEND_COOLDOWN_MS = 17 * 1000;
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
+}
+
+// Registrasi menyimpan email apa adanya (bisa huruf besar/kecil campur),
+// jadi pencocokan akun harus case-insensitive. Wildcard ILIKE di-escape
+// supaya email seperti `john_doe@gmail.com` tidak salah cocok.
+function escapeIlike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
 }
 
 export async function POST(req: NextRequest) {
@@ -23,24 +30,25 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Format email tidak valid.' }, { status: 400 });
     }
 
-    // Cek apakah email terdaftar di app_users
+    // Cek apakah email terdaftar di app_users (case-insensitive)
     const { data: users, error: fetchError } = await supabaseAdmin
       .from('app_users')
       .select('email, name')
-      .eq('email', cleanEmail)
+      .ilike('email', escapeIlike(cleanEmail))
       .limit(1);
 
     if (fetchError) throw fetchError;
 
-    // Respons generik: jangan bocorkan apakah sebuah email terdaftar.
+    // Respons: email belum / tidak terdaftar → jangan lanjut ke step dua.
+    // Peringatan ini menunjukkan bahwa alamat tersebut tidak dikenal.
     if (!users || users.length === 0) {
-      return NextResponse.json({
-        success: true,
-        message: 'Jika email terdaftar, kode OTP sudah dikirim ke email Anda.',
-      });
+      return NextResponse.json(
+        { error: 'Email tidak terdaftar atau tidak dikenal di sistem.' },
+        { status: 404 }
+      );
     }
 
-    // Rate limit: jeda minimal 60 detik antar pengiriman kode.
+    // Rate limit: jeda minimal 17 detik antar pengiriman kode.
     const { data: recent } = await supabaseAdmin
       .from('password_reset_otps')
       .select('last_sent_at')
@@ -168,7 +176,7 @@ export async function POST(req: NextRequest) {
 
                 </table>
               </td>
-            </tr>
+            </tr> 
           </table>
         </body>
         </html>

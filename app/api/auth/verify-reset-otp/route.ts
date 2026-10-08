@@ -12,6 +12,12 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+// Email tersimpan di app_users apa adanya (bisa huruf campur), jadi cek
+// akun dilakukan case-insensitive. Wildcard ILIKE di-escape agar aman.
+function escapeIlike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { email, otp } = await req.json();
@@ -41,6 +47,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: 'Kode OTP tidak ditemukan, sudah dipakai, atau sudah kadaluarsa. Silakan minta kode baru.' },
         { status: 400 }
+      );
+    }
+
+    // Akun sudah dihapus admin / tidak ada lagi → tolak OTP
+    // (jangan sampai user yang akunnya sudah dihapus tetap bisa lanjut ke step dua)
+    const { data: users } = await supabaseAdmin
+      .from('app_users')
+      .select('id')
+      .ilike('email', escapeIlike(cleanEmail))
+      .limit(1);
+    if (!users || users.length === 0) {
+      await supabaseAdmin.from('password_reset_otps').update({ used: true }).eq('id', record.id);
+      return NextResponse.json(
+        { error: 'Akun tidak ditemukan atau telah dihapus admin. Silakan daftar kembali.' },
+        { status: 404 }
       );
     }
 

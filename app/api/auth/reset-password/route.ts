@@ -10,6 +10,12 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
+// Email tersimpan di app_users apa adanya (bisa huruf campur), jadi baca &
+// update akun dilakukan case-insensitive. Wildcard ILIKE di-escape agar aman.
+function escapeIlike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { email, resetToken, newPassword } = await req.json();
@@ -57,7 +63,7 @@ export async function POST(req: NextRequest) {
     const { data: users, error: userError } = await supabaseAdmin
       .from('app_users')
       .select('email, name, phone, address, role')
-      .eq('email', cleanEmail)
+      .ilike('email', escapeIlike(cleanEmail))
       .limit(1);
 
     if (userError) throw userError;
@@ -75,7 +81,7 @@ export async function POST(req: NextRequest) {
     const { error: updateError } = await supabaseAdmin
       .from('app_users')
       .update({ password })
-      .eq('email', cleanEmail);
+      .ilike('email', escapeIlike(cleanEmail));
 
     if (updateError) throw updateError;
 

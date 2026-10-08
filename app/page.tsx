@@ -167,7 +167,12 @@ export default function Home() {
       const notifKey = `notifications_${parsedSession.phone}`;
       const saved = localStorage.getItem(notifKey);
       if (saved) {
-        try { setNotifications(JSON.parse(saved)); } catch {}
+        try {
+          const parsed = JSON.parse(saved) as Array<{ id: number | string }>;
+          // Dedupe id — pengaman untuk data lama yang mengandung notifikasi
+          // duplikat (dulu bisa terjadi race polling vs realtime).
+          setNotifications(parsed.filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i));
+        } catch {}
       }
     }
 
@@ -364,14 +369,22 @@ export default function Home() {
           const alreadyNotified = existing.some((n: any) => n.orderId === o.id && n.status === o.status);
           if (!alreadyNotified) {
             existing.unshift({
-              id: Date.now() + o.id,
+              // id unik string — dulu `Date.now() + o.id` (number) bisa
+              // kembar kalau polling & realtime menulis di milidetik yang
+              // sama, bikin React error "two children with the same key".
+              id: `${Date.now()}-${o.id}-${Math.random().toString(36).slice(2, 8)}`,
               orderId: o.id,
               message: `Pesanan #ORD-${o.id} ${statusText}!`,
               status: o.status,
               read: false,
               createdAt: new Date().toISOString(),
             });
-            localStorage.setItem(notifKey, JSON.stringify(existing.slice(0, 20)));
+            // Dedupe sebelum simpan: pernah terjadi race polling 30 detik vs
+            // callback realtime yang jalan bersamaan → notifikasi ganda.
+            const deduped = existing
+              .filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i)
+              .filter((n, i, arr) => arr.findIndex((x) => x.orderId === n.orderId && x.status === n.status) === i);
+            localStorage.setItem(notifKey, JSON.stringify(deduped.slice(0, 20)));
             // 🔔 Fallback: tampilkan notifikasi sistem via SW saat halaman terbuka
             // (push server utama yang muncul walau app tertutup tetap jalan)
             showLocalNotification(
@@ -390,6 +403,20 @@ export default function Home() {
       if (hasChanges) {
         const updated: any[] = JSON.parse(localStorage.getItem(notifKey) || '[]');
         setNotifications(updated);
+        // 🔄 Sinkron status terbaru ke arsip riwayat pesanan (orders_cache_)
+        // walau halaman /orders tidak terbuka — supaya kalau admin
+        // menghapus pesanan, arsipnya sudah menyimpan status terakhir
+        // (mis. Selesai), bukan status basi lama.
+        try {
+          const cacheKey = `orders_cache_${userSession.phone}`;
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]') as Array<{ id: number; status?: string }>;
+          if (Array.isArray(cached)) {
+            localStorage.setItem(
+              cacheKey,
+              JSON.stringify(cached.map((c) => (currentStatuses[c.id] ? { ...c, status: currentStatuses[c.id] } : c)))
+            );
+          }
+        } catch {}
       }
     };
 

@@ -298,6 +298,19 @@ export default function CheckoutPage() {
       } else if (data) {
         insertedId = data.id;
 
+        // 🗄️ Arsip lokal sejak pesanan lahir — riwayat tetap bisa dilihat
+        // pembeli di /orders walaupun admin menghapusnya dari dashboard.
+        if (userData.phone) {
+          try {
+            const cacheKey = `orders_cache_${userData.phone}`;
+            const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+            const list = Array.isArray(cached) ? cached : [];
+            if (!list.some((c: { id: number | string }) => c.id === data.id)) {
+              localStorage.setItem(cacheKey, JSON.stringify([data, ...list]));
+            }
+          } catch {}
+        }
+
         // 🔔 Push "PESANAN MASUK" ke Chrome admin — isi detail pesanan lengkap
         // (pembeli, alamat, item, total, metode bayar). Server ambil ulang
         // data dari DB berdasarkan id, payload di bawah cuma cadangan.
@@ -445,6 +458,19 @@ export default function CheckoutPage() {
         console.error('Gagal menyimpan pesanan QR ke Supabase:', error);
       } else if (data) {
         insertedOrderId = data.id;
+
+        // 🗄️ Arsip lokal sejak pesanan lahir — riwayat tetap bisa dilihat
+        // pembeli di /orders walaupun admin menghapusnya dari dashboard.
+        if (userData.phone) {
+          try {
+            const cacheKey = `orders_cache_${userData.phone}`;
+            const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+            const list = Array.isArray(cached) ? cached : [];
+            if (!list.some((c: { id: number | string }) => c.id === data.id)) {
+              localStorage.setItem(cacheKey, JSON.stringify([data, ...list]));
+            }
+          } catch {}
+        }
 
         // 🔔 Push "PESANAN MASUK" ke Chrome admin — pesanan QR langsung
         // nongol supaya admin tahu ada pembayaran yang harus diverifikasi.
