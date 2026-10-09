@@ -113,6 +113,17 @@ export default function Home() {
   const [splashGreeting, setSplashGreeting] = useState<{ name: string; isNew: boolean } | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  // 👁️ Notifikasi yang sedang dibuka detailnya — tampil di modal, jadi user
+  // gak harus keluar dropdown buat klik "Lihat Semua".
+  type OrderNotif = {
+    id: string | number;
+    orderId: number;
+    message: string;
+    status: string;
+    read: boolean;
+    createdAt: string;
+  };
+  const [notifDetail, setNotifDetail] = useState<OrderNotif | null>(null);
   // 🔔 Banner ajaib aktifkan notifikasi HP — inti dari notif yang MUNCUL DI
   // LAYAR HP walau Chrome ditutup: user harus subscribe push sekali saja.
   const [showPushBanner, setShowPushBanner] = useState(false);
@@ -1186,16 +1197,28 @@ export default function Home() {
                               <p className="text-[10px] text-slate-400 font-medium mt-1">{new Date(n.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>
                             </div>
                             {!n.read && <div className={`w-2 h-2 rounded-full ${dotColor} shrink-0 mt-1.5`}></div>}
-                            {/* 🗑️ Hapus item ini — stopPropagation biar klik tombol
-                                tidak memicu aksi lain di baris notifikasi */}
-                            <button
-                              onClick={(e) => { e.stopPropagation(); deleteNotification(n.id); }}
-                              aria-label="Hapus notifikasi ini"
-                              title="Hapus notifikasi"
-                              className="w-5 h-5 rounded-md flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 shrink-0 transition cursor-pointer"
-                            >
-                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg>
-                            </button>
+                            {/* 👁️➕🗑️ Aksi baris: mata = lihat detail pesan ini,
+                                silang = hapus. Dibungkus flex biar rapat &
+                                stopPropagation supaya klik tombol tidak
+                                memicu aksi lain di baris notifikasi. */}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setNotifDetail(n); }}
+                                aria-label="Lihat detail notifikasi"
+                                title="Lihat detail"
+                                className="w-5 h-5 rounded-md flex items-center justify-center text-slate-300 hover:text-orange-500 hover:bg-orange-50 transition cursor-pointer"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                              </button>
+                              <button
+                                onClick={(e) => { e.stopPropagation(); deleteNotification(n.id); }}
+                                aria-label="Hapus notifikasi ini"
+                                title="Hapus notifikasi"
+                                className="w-5 h-5 rounded-md flex items-center justify-center text-slate-300 hover:text-red-500 hover:bg-red-50 transition cursor-pointer"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg>
+                              </button>
+                            </div>
                           </div>
                         </div>
                         );
@@ -2415,6 +2438,74 @@ export default function Home() {
               >
                 Ya, Kosongkan
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 👁️ DETAIL NOTIFIKASI — dibuka dari ikon mata tiap baris notif,
+          biar pesannya bisa dibaca lengkap tanpa buka halaman /orders. */}
+      {notifDetail && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setNotifDetail(null)}>
+          <div
+            className="bg-white w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl animate-slide-up sm:animate-none"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sm:hidden w-10 h-1.5 rounded-full bg-slate-200 mx-auto mb-4"></div>
+
+            <div className="flex items-start gap-3 mb-4">
+              <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${notifDetail.status === 'Selesai' ? 'bg-emerald-100 text-emerald-600' : notifDetail.status === 'Diproses' ? 'bg-blue-100 text-blue-600' : 'bg-orange-100 text-orange-600'}`}>
+                {notifDetail.status === 'Selesai' ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><polyline points="20 6 9 17 4 12"/></svg>
+                ) : notifDetail.status === 'Diproses' ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48l2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48l2.83-2.83"/></svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400">Detail Notifikasi</p>
+                <p className="font-black text-slate-900 text-sm leading-snug mt-0.5">{notifDetail.message}</p>
+              </div>
+              <button
+                onClick={() => setNotifDetail(null)}
+                aria-label="Tutup detail notifikasi"
+                title="Tutup"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 shrink-0 transition cursor-pointer"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><line x1="18" x2="6" y1="6" y2="18" /><line x1="6" x2="18" y1="6" y2="18" /></svg>
+              </button>
+            </div>
+
+            <div className="bg-slate-50 border border-slate-100 rounded-2xl divide-y divide-slate-100 mb-5">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="text-[11px] font-bold text-slate-400">Kode Pesanan</span>
+                <span className="text-[11px] font-black text-slate-900">#ORD-{notifDetail.orderId}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="text-[11px] font-bold text-slate-400">Status</span>
+                <span className={`text-[11px] font-black px-2 py-0.5 rounded-full ${notifDetail.status === 'Selesai' ? 'bg-emerald-100 text-emerald-700' : notifDetail.status === 'Diproses' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700'}`}>{notifDetail.status}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="text-[11px] font-bold text-slate-400">Waktu</span>
+                <span className="text-[11px] font-black text-slate-900">{new Date(notifDetail.createdAt).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                onClick={() => setNotifDetail(null)}
+                className="py-3 rounded-2xl bg-slate-100 text-slate-600 text-xs font-black uppercase tracking-wider active:bg-slate-200 transition cursor-pointer"
+              >
+                Tutup
+              </button>
+              <Link
+                href={`/orders?orderId=${notifDetail.orderId}`}
+                onClick={() => { setNotifDetail(null); setShowNotifDropdown(false); }}
+                className="py-3 rounded-2xl bg-orange-600 text-white text-xs font-black uppercase tracking-wider active:bg-orange-700 transition shadow-md shadow-orange-500/25 cursor-pointer text-center"
+              >
+                Lihat Pesanan
+              </Link>
             </div>
           </div>
         </div>
