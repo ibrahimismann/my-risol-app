@@ -609,6 +609,24 @@ export default function CheckoutPage() {
       await supabase.from('orders').delete().eq('id', pendingOrderId);
     }
 
+    // 🗄️ Buang juga dari arsip lokal `orders_cache_<phone>` — kalau
+    // dibiarkan, riwayat di /orders TETAP menampilkan pesanan ini
+    // selamanya, karena fetchOrders sengaja mempertahankan pesanan yang
+    // sudah tidak ada di database (arsip untuk pesanan yang dihapus admin).
+    // Pesanan yang batal bayar bukan arsip — dia harus hilang total.
+    if (userData.phone && pendingOrderId) {
+      try {
+        const cacheKey = `orders_cache_${userData.phone}`;
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+        if (Array.isArray(cached)) {
+          const cleaned = cached.filter((o: { id: number | string }) => String(o.id) !== String(pendingOrderId));
+          if (cleaned.length !== cached.length) {
+            localStorage.setItem(cacheKey, JSON.stringify(cleaned));
+          }
+        }
+      } catch {}
+    }
+
     // 🔕 Pembayaran dibatalkan: buang juga notifikasi lonceng
     // "menunggu konfirmasi" yang tadi dibuat, biar gak nyimpen notif
     // pending untuk pesanan yang sudah dibatalkan/dihapus.

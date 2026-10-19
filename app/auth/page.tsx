@@ -134,6 +134,13 @@ export default function AuthPage() {
           throw new Error('Semua field wajib diisi!');
         }
 
+        // 🔒 Password akun baru minimal 6 karakter (aturan yang sama dengan
+        // halaman lupa kata sandi). Berlaku hanya saat registrasi, karena
+        // akun lama yang passwordnya lebih pendek tetap harus bisa masuk.
+        if (password.length < 6) {
+          throw new Error('Password minimal 6 karakter.');
+        }
+
         // Cek apakah email sudah terdaftar di Supabase
         const { data: existingUsers } = await supabase
           .from('app_users')
@@ -322,7 +329,7 @@ export default function AuthPage() {
             )}
 
             <div>
-              <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Password</label>
+              <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Password{!isLogin && ' (min. 6 karakter)'}</label>
               <div className="relative group">
                 <input 
                   type="text"

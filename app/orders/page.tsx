@@ -244,8 +244,16 @@ function OrdersContent() {
       // admin) tapi masih ada di cache — tetap ditampilkan, karena yang
       // menghapusnya bukan user sendiri. Pesanan yang dihapus USER sendiri
       // sudah dibuang dari cache di confirmDeleteOrder, jadi tidak muncul lagi.
+      //
+      // 🚫 KECUALI pesanan QR yang statusnya masih "Menunggu Konfirmasi"
+      // tapi barisnya sudah hilang dari server = pembayarannya dibatalkan
+      // user (cancelQrPayment menghapus baris DB-nya). Sisa arsipnya dibuang
+      // di sini biar gak nyangkut selamanya di riwayat user — dan karena
+      // hasilnya ditulis balik ke cache di bawah, arsipnya ikut terbersih.
       const serverIds = new Set(serverOrders.map((o) => o.id));
-      const archived = (Array.isArray(cached) ? cached : []).filter((o) => !serverIds.has(o.id));
+      const archived = (Array.isArray(cached) ? cached : [])
+        .filter((o) => !serverIds.has(o.id))
+        .filter((o) => o.status !== 'Menunggu Konfirmasi');
       const merged = [...serverOrders, ...archived].sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );

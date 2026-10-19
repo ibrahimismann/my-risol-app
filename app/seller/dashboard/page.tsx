@@ -499,6 +499,19 @@ export default function SellerDashboardPage() {
   const [deletingCustomerPhone, setDeletingCustomerPhone] = useState<string | null>(null);
   const [deleteCustomerTarget, setDeleteCustomerTarget] = useState<{ name: string; phone: string } | null>(null);
 
+  // 📧 Petakan nomor HP → email pelanggan. Tabel password_reset_otps (riwayat
+  // OTP reset password) dikunci per EMAIL dan tidak punya kolom phone, jadi
+  // API penghapusannya butuh daftar email — bukan nomor HP.
+  const emailsForPhones = (phones: string[]): string[] => {
+    const fromUsers = registeredUsers
+      .filter((u: { phone?: string }) => !!u.phone && phones.includes(u.phone))
+      .map((u: { email?: string }) => u.email);
+    const fromOrders = orders
+      .filter((o) => !!o.phone && phones.includes(o.phone))
+      .map((o) => o.email);
+    return Array.from(new Set([...fromUsers, ...fromOrders].filter(Boolean) as string[]));
+  };
+
   const confirmDeleteCustomer = async () => {
     if (!deleteCustomerTarget) return;
     setDeletingCustomerPhone(deleteCustomerTarget.phone);
@@ -519,7 +532,7 @@ export default function SellerDashboardPage() {
       const otpRes = await fetch('/api/seller/delete-reset-otps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phones: [deleteCustomerTarget.phone] }),
+        body: JSON.stringify({ phones: [deleteCustomerTarget.phone], emails: emailsForPhones([deleteCustomerTarget.phone]) }),
       });
       if (!otpRes.ok) otpError = new Error('Gagal menghapus riwayat OTP (HTTP ' + otpRes.status + ')');
     } catch (err) {
@@ -569,7 +582,7 @@ export default function SellerDashboardPage() {
       const otpRes = await fetch('/api/seller/delete-reset-otps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phones: selectedCustomerPhones }),
+        body: JSON.stringify({ phones: selectedCustomerPhones, emails: emailsForPhones(selectedCustomerPhones) }),
       });
       if (!otpRes.ok) otpError = new Error('Gagal menghapus riwayat OTP (HTTP ' + otpRes.status + ')');
     } catch (err) {
