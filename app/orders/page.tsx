@@ -781,17 +781,17 @@ function OrdersContent() {
                 </div>
               </div>
 
-              {/* 📍 Alamat — menyesuaikan cara pengiriman: Diantar = alamat
-                  pemesan, Ambil di Toko = alamat toko (tempat pengambilan).
+              {/* 📍 Alamat pengiriman — HANYA untuk pesanan diantar.
+                  Untuk "Ambil di Toko" tidak ada kolom alamat terpisah:
+                  alamat toko ditampilkan langsung di sebelah tulisan
+                  "Ambil di Toko" pada bagian "Cara Pengiriman" di bawah.
                   Pesanan lama tanpa shipping_option dianggap diantar. */}
-              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-                <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">
-                  {viewingOrder.shipping_option === 'pickup' ? 'Alamat Toko' : 'Alamat Pengiriman'}
-                </p>
-                <p className="text-xs font-medium text-slate-700 leading-relaxed">
-                  {viewingOrder.shipping_option === 'pickup' ? STORE_ADDRESS : viewingOrder.address}
-                </p>
-              </div>
+              {viewingOrder.shipping_option !== 'pickup' && (
+                <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
+                  <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1">Alamat Pengiriman</p>
+                  <p className="text-xs font-medium text-slate-700 leading-relaxed">{viewingOrder.address}</p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
@@ -810,7 +810,7 @@ function OrdersContent() {
               {shippingLabel(viewingOrder.shipping_option) && (
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
                   <p className="text-[9px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">Cara Pengiriman</p>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-slate-700">
+                  <span className="inline-flex items-center gap-1.5 flex-wrap text-[11px] font-black text-slate-700">
                     <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${shippingIconBg(viewingOrder.shipping_option)}`}>
                       {viewingOrder.shipping_option === 'pickup' ? (
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><line x1="3" y1="6" x2="21" y2="6" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>
@@ -819,6 +819,9 @@ function OrdersContent() {
                       )}
                     </span>
                     {shippingLabel(viewingOrder.shipping_option)}
+                    {viewingOrder.shipping_option === 'pickup' && (
+                      <span className="text-[10px] font-medium text-slate-500">- {STORE_ADDRESS}</span>
+                    )}
                   </span>
                   {viewingOrder.shipping_option === 'delivery' && (
                     <p className="text-[10px] text-slate-400 font-medium mt-1 leading-relaxed">Ongkir dibayar langsung ke kurir saat pesanan tiba.</p>

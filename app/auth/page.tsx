@@ -362,6 +362,12 @@ export default function AuthPage() {
                 </button>
               </div>
 
+              {!isLogin && password.length > 0 && password.length < 6 && (
+                <div className="mb-2 p-2.5 bg-red-50 border border-red-200/60 rounded-xl text-red-600 text-xs font-semibold">
+                  Password minimal 6 karakter.
+                </div>
+              )}
+
               {isLogin && (
                 <div className="flex justify-end mt-1.5">
                   <Link href="/auth/lupa-password" className="text-[10px] font-bold text-orange-600 hover:text-orange-700 transition">
