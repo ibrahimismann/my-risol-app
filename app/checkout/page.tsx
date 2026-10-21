@@ -38,6 +38,11 @@ export default function CheckoutPage() {
   // 🖼️ Menu tambahan pakai data produk asli dari Supabase (id, harga, gambar)
   // supaya item yang ditambahkan punya gambar & id yang sama dengan katalog.
   const [quickMenus, setQuickMenus] = useState(QUICK_MENUS);
+  // 💳 Gambar QR E-Wallet yang tampil di halaman ini — dikelola admin lewat
+  // Dashboard > Pengaturan (tabel "store_settings", lihat supabase-qr-settings.sql).
+  const [qrImageUrl, setQrImageUrl] = useState('');
+  // Admin bisa menonaktifkan pembayaran QR sementara (mis. QRIS belum terdaftar).
+  const [qrEnabled, setQrEnabled] = useState(true);
 
   // 🛡️ Admin (role='seller') mode review saja: halaman checkout tidak bisa dibuka.
   // Melihat web boleh, transaksi tidak. Lempar balik ke dashboard.
@@ -68,6 +73,29 @@ export default function CheckoutPage() {
       }
     };
     loadQuickMenus();
+  }, []);
+
+  // Muat gambar + status QR E-Wallet yang diatur admin setiap kali checkout dibuka.
+  useEffect(() => {
+    const loadQrSettings = async () => {
+      // select('*') supaya tetap jalan walau kolom qr_enabled belum ada di database.
+      const { data, error } = await supabase
+        .from('store_settings')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+      if (error) {
+        console.error('[Checkout] Gagal memuat QR E-Wallet:', error);
+        return;
+      }
+      if (data) {
+        if (data.qr_image_url) setQrImageUrl(String(data.qr_image_url).trim());
+        setQrEnabled(data.qr_enabled !== false);
+        // Kalau QR dinonaktifkan, batalkan pilihan QR yang mungkin sudah terlanjur aktif.
+        if (data.qr_enabled === false) setPaymentMethod(null);
+      }
+    };
+    loadQrSettings();
   }, []);
 
   useEffect(() => {
@@ -412,6 +440,10 @@ export default function CheckoutPage() {
   // "Menunggu Konfirmasi" — jadi langsung muncul di dashboard admin buat diverifikasi.
   // Setelah admin verifikasi (payment_verified = true), struk otomatis muncul di sini.
   const startQrEwalletPayment = async () => {
+    if (!qrEnabled) {
+      alert('Pembayaran QR E-Wallet sedang dinonaktifkan sementara oleh admin. Silakan pilih COD (bayar di tempat).');
+      return;
+    }
     if (cart.length === 0) {
       alert('Keranjang belanja Anda masih kosong!');
       return;
@@ -653,12 +685,12 @@ export default function CheckoutPage() {
     setPendingOrderId(null);
   };
 
-  const REAL_QR_IMAGE_URL = ''; 
   const qrPlaceholderData = encodeURIComponent(
     `RisolPro Pembayaran | Total: Rp${totalPayment.toLocaleString('id-ID')} | ${userData.name || 'Pelanggan'}`
   );
   // ✅ API QR code ini gratis & tanpa kredensial (api.qrserver.com) — gak perlu API key buat generate QR
-  const qrImageSrc = REAL_QR_IMAGE_URL || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrPlaceholderData}`;
+  // Pakai gambar QR dari admin; kalau belum diatur, tampilkan placeholder.
+  const qrImageSrc = qrImageUrl || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrPlaceholderData}`;
 
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-800 flex flex-col justify-between font-sans selection:bg-orange-500 selection:text-white">
@@ -681,8 +713,8 @@ export default function CheckoutPage() {
       {/* ================= TAHAP: FORM CHECKOUT ================= */}
       {checkoutStage === 'form' && (
         <main className="max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 flex-1 grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 items-start">
-          {/* Detail Pengiriman */}
-          <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-5 sm:space-y-6">
+          {/* Detail Pengiriman — di mobile tampil setelah Ringkasan Pesanan */}
+          <div className="order-2 md:order-1 bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-5 sm:space-y-6">
             <div>
               <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-50 px-3.5 py-1.5 rounded-full">
                 Langkah Terakhir
@@ -760,16 +792,11 @@ export default function CheckoutPage() {
 
               </div>
 
-              <div className="pt-2">
-                <Link href="/profile" className="text-orange-600 font-extrabold hover:text-orange-700 hover:underline inline-flex items-center gap-1 transition">
-                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg> Edit profil permanen di pengaturan akun &rarr;
-                </Link>
-              </div>
             </div>
           </div>
 
-          {/* Ringkasan Pesanan & Tambah Menu */}
-          <div className="bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-5 sm:space-y-6 flex flex-col justify-between">
+          {/* Ringkasan Pesanan & Tambah Menu — tampil paling atas di mobile */}
+          <div className="order-1 md:order-2 bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-5 sm:space-y-6">
             <div>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-xl sm:text-2xl font-black text-slate-900">Ringkasan Pesanan</h2>
@@ -865,15 +892,17 @@ export default function CheckoutPage() {
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="space-y-3.5 pt-5 border-t border-slate-100 text-xs">
+          {/* Metode Pembayaran — kartu terpisah paling bawah, setelah cara pengiriman */}
+          <div className="order-3 md:col-span-2 bg-white p-5 sm:p-8 rounded-3xl border border-slate-100 shadow-xl shadow-slate-100 space-y-3.5 text-xs">
 
               {shippingOption === 'delivery' && (
                 <div className="p-2.5 bg-amber-50 border border-amber-200/60 rounded-xl">
                   <p className="text-[10px] text-amber-700 font-bold">Ongkir dibayar ke kurir saat barang sampai</p>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-black text-slate-900 pt-3 border-t border-slate-100">
+              <div className="flex justify-between text-sm font-black text-slate-900">
                 <span>Total Pembayaran</span>
                 <span className="text-orange-600 text-base">Rp {totalPayment.toLocaleString('id-ID')}</span>
               </div>
@@ -903,24 +932,47 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('QREWALLET')}
-                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 cursor-pointer group ${
-                      paymentMethod === 'QREWALLET'
-                        ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02]'
-                        : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50'
+                    onClick={() => { if (qrEnabled) setPaymentMethod('QREWALLET'); }}
+                    disabled={!qrEnabled}
+                    aria-disabled={!qrEnabled}
+                    title={qrEnabled ? undefined : 'Pembayaran QR E-Wallet sedang dinonaktifkan sementara'}
+                    className={`flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 transition-all duration-200 group ${
+                      !qrEnabled
+                        ? 'border-slate-200/80 bg-slate-100/60 opacity-60 cursor-not-allowed'
+                        : paymentMethod === 'QREWALLET'
+                          ? 'border-orange-500 bg-orange-50/60 shadow-md shadow-orange-500/10 scale-[1.02] cursor-pointer'
+                          : 'border-slate-200/80 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-100/50 cursor-pointer'
                     }`}
                   >
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
-                      paymentMethod === 'QREWALLET' ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30' : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
+                    <div className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
+                      !qrEnabled
+                        ? 'bg-slate-200 text-slate-400'
+                        : paymentMethod === 'QREWALLET'
+                          ? 'bg-orange-500 text-white shadow-md shadow-orange-500/30'
+                          : 'bg-slate-200/80 text-slate-600 group-hover:bg-slate-300/80'
                     }`}>
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
                     </div>
                     <div className="text-center">
-                      <span className="font-black text-slate-900 block leading-tight">QR E-Wallet</span>
-                      <span className="text-[10px] text-slate-400 font-medium block mt-0.5">Scan & bayar instan</span>
+                      <span className={`font-black block leading-tight ${qrEnabled ? 'text-slate-900' : 'text-slate-500'}`}>QR E-Wallet</span>
+                      <span className={`text-[10px] font-medium block mt-0.5 ${qrEnabled ? 'text-slate-400' : 'text-amber-600 font-bold'}`}>
+                        {qrEnabled ? 'Scan & bayar instan' : 'Nonaktif sementara'}
+                      </span>
                     </div>
                   </button>
                 </div>
+
+                {/* Penjelasan kenapa QR tidak bisa dipilih */}
+                {!qrEnabled && (
+                  <div className="mt-3 flex items-start gap-2.5 bg-amber-50 border border-amber-100 rounded-xl p-3.5">
+                    <svg className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <p className="text-[10px] text-amber-800 font-medium leading-relaxed">
+                      Pembayaran <b>QR E-Wallet</b> sedang dinonaktifkan sementara oleh pemilik usaha karena QRIS/e-wallet untuk menerima pembayaran belum terdaftar. Sementara ini silakan pilih <b>COD (bayar di tempat)</b> atau hubungi admin lewat WhatsApp.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {paymentMethod === 'COD' && (
@@ -938,7 +990,7 @@ export default function CheckoutPage() {
                 </a>
               )}
 
-              {paymentMethod === 'QREWALLET' && (
+              {paymentMethod === 'QREWALLET' && qrEnabled && (
                 <button
                   type="button"
                   onClick={startQrEwalletPayment}
@@ -959,7 +1011,6 @@ export default function CheckoutPage() {
                   Pilih metode pembayaran dulu
                 </button>
               )}
-            </div>
           </div>
         </main>
       )}

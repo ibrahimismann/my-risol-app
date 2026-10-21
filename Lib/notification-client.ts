@@ -97,6 +97,8 @@ export async function subscribeToPush(
       const data = await res.json().catch(() => ({}));
       return { ok: false, error: data.error || 'Gagal menyimpan langganan notifikasi' };
     }
+    // Tandai di perangkat ini: jangan tawari banner aktivasi lagi.
+    setPushEnabledLocally(userKey, true);
     return { ok: true };
   } catch (err: unknown) {
     const message =
@@ -118,9 +120,54 @@ export async function unsubscribeFromPush(userKey: string): Promise<boolean> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userKey, endpoint: sub?.endpoint }),
     });
+    // User mematikan notifikasi → izinkan banner penawaran muncul kembali.
+    setPushEnabledLocally(userKey, false);
     return true;
   } catch {
     return false;
+  }
+}
+
+// ============================================================
+// Penanda lokal "notifikasi sudah pernah dinyalakan" per user.
+// Tujuan: setelah user menekan Nyalakan, banner penawaran TIDAK muncul lagi
+// (termasuk kalau browser sempat membuang subscription-nya). Banner baru
+// ditawarkan kembali setelah user sendiri mematikan notifikasi.
+// ============================================================
+const PUSH_ENABLED_PREFIX = 'push_enabled_';
+
+function pushEnabledKey(userKey: string) {
+  return PUSH_ENABLED_PREFIX + userKey;
+}
+
+export function isPushEnabledLocally(userKey: string): boolean {
+  if (typeof window === 'undefined' || !userKey) return false;
+  try {
+    return localStorage.getItem(pushEnabledKey(userKey)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+// Dipakai saat mendeteksi user lama sudah ter-subscribe (sebelum fitur penanda
+// ini ada) supaya banner tidak ditawarkan lagi di kunjungan berikutnya.
+export function rememberPushEnabled(userKey: string) {
+  setPushEnabledLocally(userKey, true);
+}
+
+function setPushEnabledLocally(userKey: string, enabled: boolean) {
+  if (typeof window === 'undefined' || !userKey) return;
+  try {
+    if (enabled) {
+      localStorage.setItem(pushEnabledKey(userKey), '1');
+    } else {
+      localStorage.removeItem(pushEnabledKey(userKey));
+      // Mematikan notifikasi = reset penawaran. Banner boleh ditawarkan lagi
+      // (termasuk kalau dulu user pernah menekan "Tidak").
+      localStorage.removeItem('push_banner_dismissed');
+    }
+  } catch {
+    // localStorage tidak tersedia — abaikan, banner tetap jalan seperti biasa
   }
 }
 

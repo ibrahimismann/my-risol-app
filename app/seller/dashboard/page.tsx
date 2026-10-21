@@ -382,6 +382,200 @@ export default function SellerDashboardPage() {
     }
   };
 
+  // ============= QR CODE E-WALLET (dikelola admin dari tab Pengaturan) =============
+  // Data disimpan di tabel "store_settings" baris id = 1 — lihat supabase-qr-settings.sql.
+  // Halaman /checkout membaca baris ini setiap kali dibuka, jadi perubahan
+  // langsung berlaku tanpa deploy ulang.
+  const QR_SETTINGS_ROW_ID = 1;
+  const [qrImageUrl, setQrImageUrl] = useState('');
+  // URL yang benar-benar tersimpan di database — dipakai sebagai pembanding supaya
+  // file QR lama bisa dihapus dari storage saat diganti/dikosongkan.
+  const [qrSavedImageUrl, setQrSavedImageUrl] = useState('');
+  const [qrSavedAt, setQrSavedAt] = useState<string | null>(null);
+  // Saklar pembayaran QR: kalau false, pilihan QR E-Wallet disembunyikan di checkout.
+  const [qrEnabled, setQrEnabled] = useState(true);
+  const [togglingQr, setTogglingQr] = useState(false);
+  // Upload yang belum disimpan — dibersihkan kalau akhirnya tidak dipakai
+  // (mis. admin mengganti isi kolom URL dengan gambar lain sebelum Simpan).
+  const pendingQrUploadRef = useRef('');
+  const [loadingQr, setLoadingQr] = useState(true);
+  const [savingQr, setSavingQr] = useState(false);
+  const [uploadingQr, setUploadingQr] = useState(false);
+
+  const fetchQrSettings = async () => {
+    setLoadingQr(true);
+    try {
+      const { data, error } = await supabase
+        .from('store_settings')
+        .select('*')
+        .eq('id', QR_SETTINGS_ROW_ID)
+        .maybeSingle();
+      if (error) {
+        console.error('[QR] Gagal memuat pengaturan QR:', error);
+      } else if (data) {
+        setQrImageUrl(data.qr_image_url || '');
+        setQrSavedImageUrl(data.qr_image_url || '');
+        setQrSavedAt(data.updated_at || null);
+        // Kolom qr_enabled bisa belum ada (migrasi belum dijalankan) → anggap aktif.
+        setQrEnabled(data.qr_enabled !== false);
+      }
+    } catch (e) {
+      console.error('[QR] Error memuat pengaturan QR:', e);
+    }
+    setLoadingQr(false);
+  };
+
+  // Ambil path file di bucket dari public URL, mis.
+  //   https://xxx.supabase.co/storage/v1/object/public/product-images/qr/qr-ewallet-1.png
+  //   → "qr/qr-ewallet-1.png"
+  // URL eksternal (bukan bucket project ini) → null, jadi tidak ikut dihapus.
+  const getQrStoragePath = (url: string): string | null => {
+    if (!url) return null;
+    const marker = `/storage/v1/object/public/${IMAGE_BUCKET}/`;
+    const idx = url.indexOf(marker);
+    if (idx === -1) return null;
+    const path = url.slice(idx + marker.length).split('?')[0];
+    return path ? decodeURIComponent(path) : null;
+  };
+
+  // Hapus file QR lama dari storage (best-effort). Return false kalau gagal,
+  // supaya admin diberi tahu tanpa membatalkan penyimpanan QR yang baru.
+  const deleteQrFile = async (url: string): Promise<boolean> => {
+    const path = getQrStoragePath(url);
+    if (!path) return true;
+    const { error } = await supabase.storage.from(IMAGE_BUCKET).remove([path]);
+    if (error) {
+      console.warn('[QR] Gagal menghapus file QR lama:', path, error.message);
+      return false;
+    }
+    return true;
+  };
+
+  // Upload gambar QR ke Supabase Storage — URL publiknya yang disimpan di store_settings.
+  const uploadQrImage = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG/PNG/WebP)');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Ukuran gambar QR maksimal 5MB');
+      return;
+    }
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+    const filePath = `qr/qr-ewallet-${Date.now()}.${ext}`;
+    const previousUrl = qrImageUrl;
+    setUploadingQr(true);
+    const { error: uploadError } = await supabase.storage
+      .from(IMAGE_BUCKET)
+      .upload(filePath, file, { upsert: true, contentType: file.type });
+    if (uploadError) {
+      console.error('[QR] Upload gambar gagal:', uploadError);
+      showToast(`Gagal upload QR: ${uploadError.message}`);
+    } else {
+      const { data: publicData } = supabase.storage.from(IMAGE_BUCKET).getPublicUrl(filePath);
+      if (publicData?.publicUrl) {
+        setQrImageUrl(publicData.publicUrl);
+        pendingQrUploadRef.current = publicData.publicUrl;
+        // Kalau admin upload berkali-kali sebelum klik Simpan, file yang belum
+        // tersimpan itu dibuang supaya storage tidak numpuk file yatim.
+        if (previousUrl && previousUrl !== qrSavedImageUrl) {
+          await deleteQrFile(previousUrl);
+        }
+        showToast('Gambar QR terupload — klik Simpan QR Code untuk menerapkan');
+      } else {
+        showToast('Gagal mendapatkan URL gambar QR');
+      }
+    }
+    setUploadingQr(false);
+  };
+
+  // Saklar cepat: aktif/nonaktifkan pembayaran QR tanpa mengubah gambarnya.
+  const toggleQrEnabled = async () => {
+    const next = !qrEnabled;
+    setTogglingQr(true);
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert(
+        { id: QR_SETTINGS_ROW_ID, qr_enabled: next, updated_at: new Date().toISOString() },
+        { onConflict: 'id' }
+      );
+    if (error) {
+      console.error('[QR] Gagal mengubah status pembayaran QR:', error);
+      showToast(`Gagal ${next ? 'mengaktifkan' : 'menonaktifkan'} pembayaran QR: ${error.message}`);
+    } else {
+      setQrEnabled(next);
+      showToast(next
+        ? 'Pembayaran QR E-Wallet diaktifkan — pembeli bisa memilihnya lagi'
+        : 'Pembayaran QR E-Wallet dinonaktifkan sementara'
+      );
+    }
+    setTogglingQr(false);
+  };
+
+  const saveQrSettings = async () => {
+    if (!qrImageUrl.trim()) {
+      showToast('Upload gambar QR atau tempel URL gambar QR terlebih dulu');
+      return;
+    }
+    setSavingQr(true);
+    const payload = {
+      id: QR_SETTINGS_ROW_ID,
+      qr_image_url: qrImageUrl.trim(),
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await supabase
+      .from('store_settings')
+      .upsert(payload, { onConflict: 'id' });
+    if (error) {
+      console.error('[QR] Gagal menyimpan:', error);
+      showToast(`Gagal menyimpan QR Code: ${error.message}`);
+    } else {
+      // QR baru sudah tersimpan & aktif di checkout → file lama boleh dihapus.
+      let oldDeleted = true;
+      if (qrSavedImageUrl && qrSavedImageUrl !== payload.qr_image_url) {
+        oldDeleted = await deleteQrFile(qrSavedImageUrl);
+      }
+      // Upload yang tadi dipilih tapi tidak jadi dipakai (mis. URL-nya diganti manual).
+      if (pendingQrUploadRef.current && pendingQrUploadRef.current !== payload.qr_image_url) {
+        await deleteQrFile(pendingQrUploadRef.current);
+      }
+      pendingQrUploadRef.current = '';
+      setQrSavedImageUrl(payload.qr_image_url);
+      setQrSavedAt(payload.updated_at);
+      showToast(oldDeleted
+        ? 'QR Code tersimpan — langsung dipakai di halaman checkout'
+        : 'QR Code tersimpan, tapi file QR lama gagal dihapus dari storage'
+      );
+    }
+    setSavingQr(false);
+  };
+
+  const clearQrSettings = async () => {
+    setSavingQr(true);
+    const { error } = await supabase
+      .from('store_settings')
+      .update({ qr_image_url: null, updated_at: new Date().toISOString() })
+      .eq('id', QR_SETTINGS_ROW_ID);
+    if (error) {
+      console.error('[QR] Gagal mengosongkan:', error);
+      showToast(`Gagal mengosongkan QR Code: ${error.message}`);
+    } else {
+      // Hapus file yang tersimpan maupun upload yang belum sempat disimpan.
+      const urlsToDelete = [qrSavedImageUrl, qrImageUrl].filter(
+        (url, i, arr) => url && arr.indexOf(url) === i
+      );
+      const results = await Promise.all(urlsToDelete.map((url) => deleteQrFile(url)));
+      pendingQrUploadRef.current = '';
+      setQrSavedImageUrl('');
+      setQrImageUrl('');
+      showToast(results.every(Boolean)
+        ? 'QR Code dikosongkan — checkout kembali pakai QR placeholder'
+        : 'QR Code dikosongkan, tapi ada file lama yang gagal dihapus dari storage'
+      );
+    }
+    setSavingQr(false);
+  };
+
   const toggleProductActive = async (p: DbProduct) => {
     const newValue = !p.is_active;
     const { error } = await supabase.from('products').update({ is_active: newValue }).eq('id', p.id);
@@ -1224,6 +1418,7 @@ export default function SellerDashboardPage() {
       fetchProducts();
       fetchOrders();
       fetchRegisteredUsers();
+      fetchQrSettings();
     }
   }, [isChecking]);
 
@@ -2695,6 +2890,147 @@ export default function SellerDashboardPage() {
                       {adminPushLoading ? 'Memproses...' : adminPushEnabled ? 'Notifikasi Aktif — Matikan' : 'Aktifkan Notifikasi Pesanan'}
                     </button>
                   </div>
+                )}
+              </div>
+              <div className="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm">
+                <h4 className="font-black text-slate-900 text-sm mb-2">QR Code E-Wallet</h4>
+                <p className="text-xs text-slate-400 font-medium mb-5">
+                  Ganti QR Code yang tampil saat pembeli membayar. Bisa kapan saja — misalnya QR lama
+                  kedaluwarsa atau kamu pindah akun e-wallet. Perubahan langsung berlaku setelah disimpan.
+                </p>
+
+                {/* Saklar pembayaran QR — bisa dimatikan selama e-wallet/QRIS belum siap */}
+                <div className={`flex items-start justify-between gap-4 p-4 rounded-2xl border mb-6 transition ${qrEnabled ? 'bg-emerald-50/70 border-emerald-100' : 'bg-amber-50/70 border-amber-100'}`}>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${qrEnabled ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
+                      <p className={`text-xs font-black ${qrEnabled ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {qrEnabled ? 'Pembayaran QR aktif' : 'Pembayaran QR dinonaktifkan'}
+                      </p>
+                    </div>
+                    <p className="text-[10px] font-medium text-slate-500 mt-1 leading-relaxed">
+                      {qrEnabled
+                        ? 'Pembeli bisa memilih QR E-Wallet di halaman checkout.'
+                        : 'Pilihan QR E-Wallet disembunyikan dari pembeli. Aktifkan lagi begitu QRIS/e-wallet sudah terdaftar.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleQrEnabled}
+                    disabled={togglingQr || loadingQr}
+                    role="switch"
+                    aria-checked={qrEnabled}
+                    aria-label={qrEnabled ? 'Nonaktifkan pembayaran QR' : 'Aktifkan pembayaran QR'}
+                    title={qrEnabled ? 'Nonaktifkan sementara pembayaran QR' : 'Aktifkan pembayaran QR'}
+                    className={`relative shrink-0 w-12 h-6 rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${qrEnabled ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                  >
+                    <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${qrEnabled ? 'translate-x-6' : 'translate-x-0'}`}></span>
+                  </button>
+                </div>
+
+                {loadingQr ? (
+                  <div className="h-56 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center">
+                    <span className="w-6 h-6 border-2 border-slate-200 border-t-orange-500 rounded-full animate-spin"></span>
+                  </div>
+                ) : (
+                  <>
+                    {/* Preview QR yang akan dilihat pembeli */}
+                    <div className="mb-6">
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400">Preview untuk Pembeli</span>
+                        {!qrEnabled && (
+                          <span className="text-[9px] font-black uppercase tracking-widest text-amber-600 bg-amber-50 border border-amber-100 px-2 py-1 rounded-full">Tidak tampil</span>
+                        )}
+                      </div>
+                      <div className="p-5 bg-white border-2 border-slate-100 rounded-3xl shadow-md flex items-center justify-center">
+                        {qrImageUrl ? (
+                          <img src={qrImageUrl} alt="Preview QR E-Wallet" className="w-48 h-48 object-contain rounded-xl" />
+                        ) : (
+                          <div className="text-center space-y-1.5 py-6">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className="w-8 h-8 text-slate-300 mx-auto">
+                              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                              <path d="M5 15a2 2 0 012-4H19a2 2 0 012 4" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                            <p className="text-[10px] font-bold text-slate-300">Belum ada QR Code</p>
+                            <p className="text-[10px] font-medium text-slate-300">Checkout masih pakai QR placeholder</p>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Upload gambar QR dari perangkat */}
+                    <label className="block cursor-pointer mb-3">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingQr}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadQrImage(file);
+                          e.target.value = '';
+                        }}
+                      />
+                      <div className={`border-2 border-dashed rounded-2xl py-4 flex flex-col items-center justify-center gap-1 text-center transition ${uploadingQr ? 'border-orange-200 bg-orange-50' : 'border-slate-200 hover:border-orange-300 hover:bg-orange-50/50'}`}>
+                        {uploadingQr ? (
+                          <>
+                            <span className="w-5 h-5 border-2 border-orange-200 border-t-orange-500 rounded-full animate-spin"></span>
+                            <p className="text-xs font-black text-orange-600">Mengunggah gambar QR...</p>
+                          </>
+                        ) : (
+                          <>
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5 text-slate-400">
+                              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+                            </svg>
+                            <p className="text-xs font-black text-slate-700">Klik untuk pilih gambar QR dari perangkat</p>
+                            <p className="text-[10px] font-medium text-slate-400">JPG, PNG, atau WebP — maksimal 5MB</p>
+                          </>
+                        )}
+                      </div>
+                    </label>
+
+                    <div className="flex items-center gap-3 mb-3">
+                      <span className="flex-1 h-px bg-slate-100"></span>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">atau</span>
+                      <span className="flex-1 h-px bg-slate-100"></span>
+                    </div>
+
+                    {/* Tempel URL gambar QR */}
+                    <div className="mb-3">
+                      <label className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mb-1.5">URL Gambar QR</label>
+                      <input
+                        type="text"
+                        value={qrImageUrl}
+                        onChange={(e) => setQrImageUrl(e.target.value)}
+                        placeholder="https://... (gambar QR)"
+                        className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
+                      />
+                    </div>
+
+                    {qrSavedAt && (
+                      <p className="text-[10px] font-medium text-slate-400 mb-4">
+                        Terakhir disimpan: {new Date(qrSavedAt).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    )}
+
+                    <div className="flex gap-3">
+                      <button
+                        onClick={saveQrSettings}
+                        disabled={savingQr || uploadingQr}
+                        className="flex-1 py-3.5 rounded-2xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black transition shadow-md shadow-orange-500/20 disabled:opacity-50 cursor-pointer"
+                      >
+                        {savingQr ? 'Menyimpan...' : 'Simpan QR Code'}
+                      </button>
+                      <button
+                        onClick={clearQrSettings}
+                        disabled={savingQr || uploadingQr}
+                        className="px-5 py-3.5 rounded-2xl border border-red-100 bg-red-50 text-red-600 hover:bg-red-100 text-xs font-black transition disabled:opacity-50 cursor-pointer"
+                      >
+                        Kosongkan
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
               <div className="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm">

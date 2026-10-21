@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
-import { showLocalNotification, subscribeToPush, isPushSubscribed, getNotificationPermission, isPushSupported } from '@/Lib/notification-client';
+import { showLocalNotification, subscribeToPush, isPushSubscribed, getNotificationPermission, isPushSupported, isPushEnabledLocally, rememberPushEnabled } from '@/Lib/notification-client';
 import { subscribeToOrderRealtime } from '@/Lib/realtime';
 import { useSessionGuard } from '@/Lib/session-guard';
 import { useCartPop, CART_FLY_ARRIVED_EVENT } from '@/Lib/use-cart-pop';
@@ -263,6 +263,25 @@ export default function Home() {
       return;
     }
 
+    // 🔒 Sudah pernah menyalakan notifikasi di perangkat ini → JANGAN ditawari
+    // lagi. Kalau subscription-nya ternyata hilang (browser sempat membuang
+    // langganan), daftarkan ulang secara senyap tanpa memunculkan banner.
+    // Banner baru muncul lagi setelah user mematikan notifikasi (di halaman
+    // profil / izin browser dicabut), karena penanda lokalnya ikut dihapus.
+    let pushKey = '';
+    try {
+      pushKey = (userSession?.phone as string) || localStorage.getItem('guest_push_key') || '';
+    } catch {}
+    if (pushKey && isPushEnabledLocally(pushKey) && permission === 'granted') {
+      setShowPushBanner(false);
+      setPushBlocked(false);
+      setPushUnsupported(false);
+      isPushSubscribed().then(async (subscribed) => {
+        if (!subscribed) await subscribeToPush(pushKey);
+      });
+      return;
+    }
+
     // 👤 User login: banner tetap ditawari selama belum subscribe dan belum
     // pernah menekan "Tidak" — sesuai perilaku lama supaya penawaran tidak
     // hilang diam-diam.
@@ -287,6 +306,9 @@ export default function Home() {
     }
     // permission === 'granted' → banner cuma muncul kalau belum subscribe.
     isPushSubscribed().then((subscribed) => {
+      // User lama yang sudah ter-subscribe: catat penandanya supaya ke depan
+      // banner tidak pernah muncul lagi tanpa perlu menyalakan ulang.
+      if (subscribed && pushKey) rememberPushEnabled(pushKey);
       setPushBlocked(false);
       setPushUnsupported(false);
       setShowPushBanner(!subscribed);
