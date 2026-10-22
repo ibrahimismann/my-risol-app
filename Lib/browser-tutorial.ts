@@ -26,7 +26,7 @@ export type BrowserId =
   | 'samsung'
   | 'generic';
 
-export interface BrowserTutorial {
+interface BrowserTutorial {
   id: BrowserId;
   /** Label singkat untuk chip pemilih versi */
   chip: string;

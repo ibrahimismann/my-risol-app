@@ -41,13 +41,57 @@ async function getVapidPublicKey(): Promise<string> {
   return data.publicKey || '';
 }
 
-async function getRegistration(): Promise<ServiceWorkerRegistration | null> {
-  if (!isPushSupported()) return null;
+// Terjemahkan error browser jadi bahasa yang bisa dipahami user.
+// Kasus paling sering: halaman dibuka di dalam browser embedded / iframe
+// (preview, webview, browser AI) — service worker DILARANG di sana dan
+// register() melempar SecurityError.
+function describeServiceWorkerError(err: unknown): string {
+  const name = err instanceof Error ? err.name : '';
+  const message = err instanceof Error ? err.message : String(err);
+  if (
+    name === 'SecurityError' ||
+    /securityerror|not allowed|blocked by|iframe|embed/i.test(message)
+  ) {
+    return 'Browser ini memblokir service worker (umumnya terjadi kalau situs dibuka di dalam preview/iframe atau browser embedded). Buka situs ini langsung di Chrome/Edge lalu coba lagi.';
+  }
+  if (/Failed to fetch|NetworkError|load failed/i.test(message)) {
+    return 'Service worker gagal dimuat — cek koneksi internet lalu coba lagi.';
+  }
+  return `Gagal mendaftarkan service worker: ${message}`;
+}
+
+async function getRegistration(): Promise<ServiceWorkerRegistration> {
+  if (!isPushSupported()) {
+    throw new Error('Browser ini tidak mendukung push notification');
+  }
   try {
     return await navigator.serviceWorker.register('/sw.js');
-  } catch {
-    return null;
+  } catch (err) {
+    throw new Error(describeServiceWorkerError(err));
   }
+}
+
+// Tunggu service worker aktif sebelum subscribe. Dibatasi 10 detik supaya
+// tombol toggle tidak menggantung selamanya kalau SW tidak pernah aktif.
+async function waitForActive(
+  registration: ServiceWorkerRegistration,
+  timeoutMs = 10_000
+): Promise<ServiceWorkerRegistration> {
+  if (registration.active) return registration;
+  const worker = registration.installing || registration.waiting;
+  if (!worker) return registration;
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    worker.addEventListener('statechange', () => {
+      if (worker.state === 'activated' || worker.state === 'redundant') finish();
+    });
+    worker.addEventListener('error', finish);
+  });
+  return registration;
 }
 
 // Aktifkan notifikasi: minta izin -> subscribe -> simpan ke Supabase.
@@ -75,10 +119,7 @@ export async function subscribeToPush(
     }
 
     const registration = await getRegistration();
-    if (!registration) {
-      return { ok: false, error: 'Gagal mendaftarkan service worker' };
-    }
-    await navigator.serviceWorker.ready;
+    await waitForActive(registration);
 
     const existing = await registration.pushManager.getSubscription();
     const subscription =

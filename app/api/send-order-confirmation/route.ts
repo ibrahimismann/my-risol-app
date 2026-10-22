@@ -28,7 +28,6 @@ export async function POST(req: NextRequest) {
 
     // 📦 Konten menyesuaikan cara pengiriman yang dipilih user di checkout
     const isPickup = shippingOption === 'pickup';
-    const isDelivery = shippingOption === 'delivery';
     const isQris = paymentMethod && paymentMethod.toUpperCase().includes('QR');
     const shippingText = shippingLabel(shippingOption);
 

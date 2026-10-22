@@ -64,11 +64,6 @@ function OrdersContent() {
     }
   }, [router, publicOrderId]);
 
-  const handleLogout = () => {
-    localStorage.removeItem('user_session');
-    router.push('/');
-  };
-
   // ============= UI STATE =============
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
@@ -883,7 +878,6 @@ function OrdersContent() {
                         {steps.map((step, idx) => {
                           const isDone = idx < currentIdx;
                           const isActive = idx === currentIdx;
-                          const isFuture = idx > currentIdx;
                           return (
                             <div key={step.key} className="flex flex-col items-center text-center w-1/4">
                               {/* Circle */}

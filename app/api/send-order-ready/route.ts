@@ -43,7 +43,6 @@ export async function POST(req: NextRequest) {
 
     // 📦 Normalisasi cara pengiriman: 'delivery' | 'pickup' | null
     const isPickup = shippingOption === 'pickup';
-    const isDelivery = shippingOption === 'delivery';
     const shippingText = shippingLabel(shippingOption);
 
     // Judul & highlight header menyesuaikan cara pengiriman

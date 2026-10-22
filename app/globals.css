@@ -93,69 +93,6 @@ html {
   animation: slide-up 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 🎬 SPLASH SCREEN PASCA LOGIN — animasi ala splash screen aplikasi
-   mobile profesional. Komponen: components/SplashScreen.tsx */
-
-/* Logo meletup dengan sedikit rotasi (spring pop) */
-@keyframes splash-logo-pop {
-  0% { transform: scale(0.3) rotate(-12deg); opacity: 0; }
-  60% { transform: scale(1.08) rotate(2deg); opacity: 1; }
-  100% { transform: scale(1) rotate(0deg); opacity: 1; }
-}
-.animate-splash-logo {
-  animation: splash-logo-pop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-}
-
-/* Ring pulse memancar dari logo */
-@keyframes splash-ring {
-  0% { transform: scale(0.85); opacity: 0.7; }
-  100% { transform: scale(1.9); opacity: 0; }
-}
-.animate-splash-ring {
-  animation: splash-ring 1.6s ease-out infinite;
-}
-.animate-splash-ring-delayed {
-  animation-delay: 0.5s;
-}
-
-/* Teks & elemen muncul naik satu per satu (staggered via animation-delay) */
-@keyframes splash-fade-up {
-  0% { transform: translateY(18px); opacity: 0; }
-  100% { transform: translateY(0); opacity: 1; }
-}
-.animate-splash-fade-up {
-  animation: splash-fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Progress bar terisi penuh selama sekuens splash */
-@keyframes splash-progress {
-  0% { width: 0%; }
-  70% { width: 72%; }
-  100% { width: 100%; }
-}
-.animate-splash-progress {
-  animation: splash-progress 2.1s cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-
-/* Blob dekoratif melayang lembut */
-@keyframes splash-blob {
-  0%, 100% { transform: translate(0, 0) scale(1); }
-  33% { transform: translate(24px, -30px) scale(1.12); }
-  66% { transform: translate(-20px, 18px) scale(0.92); }
-}
-.animate-splash-blob {
-  animation: splash-blob 7s ease-in-out infinite;
-}
-
-/* Keluar: seluruh layar zoom + fade seperti splash app native */
-@keyframes splash-exit {
-  0% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.07); }
-}
-.animate-splash-exit {
-  animation: splash-exit 0.55s ease-in-out forwards;
-}
-
 /* 🛫 FLY-TO-CART — animasi gambar produk "keluar" dari kartu lalu terbang
    melengkung masuk ke ikon keranjang (ala e-commerce profesional).
    Tiga lapisan dianimasikan bersamaan supaya lintasannya berbentuk busur:
@@ -212,12 +149,7 @@ html {
 
 /* Hormati preferensi user yang mematikan animasi di OS-nya */
 @media (prefers-reduced-motion: reduce) {
-  .animate-splash-logo,
-  .animate-splash-ring,
-  .animate-splash-fade-up,
-  .animate-splash-progress,
-  .animate-splash-blob,
-  .animate-splash-exit {
+  .animate-badge-pop {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

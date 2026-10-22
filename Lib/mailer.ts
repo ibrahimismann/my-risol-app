@@ -25,16 +25,16 @@ const gmailPass = process.env.GMAIL_APP_PASSWORD || '';
 
 // Sender identity. SMTP_FROM should be an address on the verified domain,
 // e.g. noreply@risolpro.com. Falls back to SMTP user, then Gmail user.
-export const mailFrom =
+const mailFrom =
   process.env.SMTP_FROM || brevoUser || gmailUser;
 
 // 🏷️ Nama pengirim yang tampil di inbox user (bukan alamat email-nya).
 // Bisa diganti via env var SMTP_FROM_NAME tanpa perlu ubah kode.
-export const MAIL_FROM_NAME = process.env.SMTP_FROM_NAME || 'RisolPro';
+const MAIL_FROM_NAME = process.env.SMTP_FROM_NAME || 'RisolPro';
 
 // 📮 Alamat balasan (reply-to): email yang dibalas user oleh customer
 // mengarah ke inbox asli, sementara nama "RisolPro" tetap tampil di From.
-export const mailReplyTo = brevoUser || gmailUser || mailFrom;
+const mailReplyTo = brevoUser || gmailUser || mailFrom;
 
 let transporter: Transporter | null = null;
 

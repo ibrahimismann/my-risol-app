@@ -22,7 +22,7 @@ import { supabase } from './supabase';
 // 🧹 Hapus SEMUA data lokal milik satu akun — dipakai saat akunnya
 // terbukti sudah dihapus admin. Kunci keranjang & notifikasi memang
 // per-akun (cart_<email>, notifications_<phone>), jadi aman dibersihkan.
-export function clearAllUserData(session: { email?: string; phone?: string } | null) {
+function clearAllUserData(session: { email?: string; phone?: string } | null) {
   try {
     localStorage.removeItem('user_session');
     localStorage.removeItem('just_logged_in');        // flag splash sapaan
@@ -38,7 +38,7 @@ export function clearAllUserData(session: { email?: string; phone?: string } | n
 }
 
 // 🚩 Pasang penanda "akun dihapus" untuk toast pemberitahuan di beranda.
-export function markAccountDeletedNotice() {
+function markAccountDeletedNotice() {
   try {
     sessionStorage.setItem('account_deleted_notice', '1');
   } catch {}

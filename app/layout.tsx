@@ -2,7 +2,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { Html } from "next/document";
 
 // Metadata PWA: bikin aplikasi bisa di-install ke Home Screen HP —
 // syarat push notification tampil di iPhone (Safari) & notifikasi terkunci layar.

@@ -9,7 +9,6 @@ import { subscribeToOrderRealtime } from '@/Lib/realtime';
 import { useSessionGuard } from '@/Lib/session-guard';
 import { useCartPop, CART_FLY_ARRIVED_EVENT } from '@/Lib/use-cart-pop';
 import BottomNavBeranda from '@/components/BottomNavBeranda';
-import SplashScreen from '@/components/SplashScreen';
 
 
 interface Product {
@@ -33,6 +32,15 @@ interface CartItem extends Product {
 // Habis waktu → item otomatis keluar dari keranjang dan stok
 // dikembalikan ke database (lihat effect "booking expiry").
 const CART_BOOKING_MS = 5 * 60 * 1000;
+
+// 📢 Teks berjalan (marquee) di beranda — isinya murni kuliner risol,
+// tanpa klaim promo. Satu sumber teks untuk dua track animasi, isinya
+// sama persis supaya sambungan scroll-nya tetap mulus.
+const MARQUEE_SNIPPETS = [
+  'Risol of The Day: Mood Kurang Bagus? Tenangkan Diri dengan Keju Lumer yang Meleleh di Setiap Gigitan!',
+  'Kuliner Risol Buatan Rumah: Renyah di Luar, Lumer di Dalam, Digoreng Fresh Setiap Pesanan!',
+  'Olahan Sederhana, Rasa Autentik: Digoreng Fresh dengan Bumbu Pilihan di Setiap Pesanan!',
+];
 
 // ⏱️ Badge countdown booking untuk satu item keranjang.
 // Komponen terpisah supaya hanya badge ini yang re-render tiap detik.
@@ -107,10 +115,6 @@ export default function Home() {
   } | null>(null);
   // 🛒 Pop ikon keranjang versi desktop (tombol melayang kanan bawah).
   const desktopCartPop = useCartPop();
-  // 🎬 Sapaan splash screen pasca regis/login — null = splash tidak tampil.
-  // `isNew` menentukan kalimatnya: user baru regis = "Selamat Datang di
-  // RisolPro Store", user terdaftar yang login ulang = "Selamat Datang Kembali".
-  const [splashGreeting, setSplashGreeting] = useState<{ name: string; isNew: boolean } | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   // 👁️ Notifikasi yang sedang dibuka detailnya — tampil di modal, jadi user
@@ -194,9 +198,9 @@ export default function Home() {
       showToast('Akun Anda telah dihapus admin. Silakan daftar kembali.');
     }
 
-    // 🎬 Splash screen sapaan setelah user berhasil regis/login (flag diset
-    // dari halaman /auth) — menggantikan toast sapaan lama, tetap menyapa
-    // dengan nama user tapi tampil seperti splash screen aplikasi mobile.
+    // 🎉 Sapaan setelah user berhasil regis/login (flag diset dari halaman
+    // /auth). Tampil sebagai toast di bawah — TIDAK ada splash full-screen
+    // lagi, jadi beranda langsung terlihat & bisa dipakai tanpa jeda.
     // Flag berformat JSON { name, isNew }. String polos (sisa format lama)
     // diperlakukan sebagai user lama supaya tetap kompatibel.
     const rawSplashFlag = localStorage.getItem('just_logged_in');
@@ -211,7 +215,11 @@ export default function Home() {
           splashIsNew = Boolean(parsed.isNew);
         }
       } catch {}
-      setSplashGreeting({ name: splashName, isNew: splashIsNew });
+      showToast(
+        splashIsNew
+          ? `Selamat Datang di RisolPro Store, ${splashName}!`
+          : `Selamat Datang Kembali, ${splashName}!`
+      );
     }
 
     // 🛒 Tombol keranjang di bottom nav halaman lain mengarah ke sini —
@@ -630,7 +638,6 @@ export default function Home() {
 
 
   const [products, setProducts] = useState<Product[]>(FALLBACK_PRODUCTS);
-  const [productsLoading, setProductsLoading] = useState(true);
   // Jumlah varian menu mengikuti data produk yang aktif ditampilkan (fallback = hardcode awal)
   const variantCount = products.length;
 
@@ -660,8 +667,6 @@ export default function Home() {
         }));
       setProducts(mapped);
     }
-
-    setProductsLoading(false);
   };
 
   useEffect(() => {
@@ -705,9 +710,6 @@ export default function Home() {
     const matchSearch = !q || p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q);
     return matchCategory && matchSearch;
   });
-
-  // Badge icon dihapus — tampilan jaga clean, tidak pakai lonjong / icon berlebih.
-  const badgeIcon = (_badge: string) => null;
 
   // 🔧 Helper: update stok produk di Supabase (kurangi atau tambah).
   // Fungsi ini fetch stok terkini dari database, hitung stok baru, dan update ke database.
@@ -989,15 +991,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-orange-500 selection:text-white relative overflow-x-hidden">
       
-      {/* 🎬 SPLASH SCREEN PASCA LOGIN + 🍞 TOAST NOTIFICATION */}
-      {splashGreeting && (
-        <SplashScreen
-          name={splashGreeting.name}
-          isNew={splashGreeting.isNew}
-          onDone={() => setSplashGreeting(null)}
-        />
-      )}
-
+      {/* 🍞 TOAST NOTIFICATION */}
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30 animate-bounce">
           <span className="w-6 h-6 rounded-full bg-orange-500 flex items-center justify-center shrink-0"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><polyline points="20 6 9 17 4 12" /></svg></span>
@@ -1393,17 +1387,17 @@ export default function Home() {
         </div>
       )}
 
-      {/* 🎉 BANNER MARQUEE */}
+      {/* 🎉 BANNER MARQUEE — teks kuliner risol berjalan ke kanan */}
       <div className="relative bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900 py-2 sm:py-2.5 overflow-hidden whitespace-nowrap shadow-inner flex items-center border-b border-orange-500/20">
         <div className="inline-block animate-marquee font-black text-xs md:text-sm tracking-wide">
-          <span> Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat!</span>
-          <span className="mx-16"> Layanan Frozen Food Praktis — Tinggal Goreng Kapan Saja!</span>
+          {MARQUEE_SNIPPETS.map((text, i) => (
+            <span key={i} className={i === 0 ? 'pl-16' : 'mx-16'}>{text}</span>
+          ))}
         </div>
         <div className="inline-block animate-marquee2 font-black text-xs md:text-sm tracking-wide absolute">
-          <span>Risol of The Day: Mood lagi kurang bagus? Tenangkan dengan keju lumer Risol Mayo Spesial!</span>
-          <span className="mx-16">Promo Spesial Hari Ini: Beli 3 Pcs Gratis 1 Teh Manis Hangat! </span>
-          <span className="mx-16">Layanan Frozen Food Praktis — Tinggal Goreng Kapan Saja!</span>
+          {MARQUEE_SNIPPETS.map((text, i) => (
+            <span key={i} className={i === 0 ? 'pl-16' : 'mx-16'}>{text}</span>
+          ))}
         </div>
       </div>
 

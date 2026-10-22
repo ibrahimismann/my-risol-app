@@ -36,12 +36,12 @@ export interface OrderLike {
 // ke semuanya sekaligus.
 export const ADMIN_PUSH_KEY = 'admin';
 
-export function formatRupiah(value: unknown): string {
+function formatRupiah(value: unknown): string {
   const n = Number(value || 0);
   return `Rp ${n.toLocaleString('id-ID')}`;
 }
 
-export function formatShippingLabel(option?: string | null): string {
+function formatShippingLabel(option?: string | null): string {
   if (option === 'delivery') return 'Diantar ke alamat (ongkir dibayar ke kurir)';
   if (option === 'pickup') return 'Ambil sendiri di toko (gratis ongkir)';
   return 'Pengiriman: -';

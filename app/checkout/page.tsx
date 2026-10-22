@@ -1190,7 +1190,7 @@ export default function CheckoutPage() {
                 </div>
               ))}
             </div>
-
+          
             <div className="border-t border-dashed border-slate-200 pt-4 space-y-2">
               <div className="flex justify-between text-xs text-slate-500 font-medium">
                 <span>Subtotal</span>

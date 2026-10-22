@@ -63,6 +63,43 @@ const EMPTY_PRODUCT_FORM = {
   stock: '',
 };
 
+// ⏱️ Batas waktu pesanan boleh menggantung di status "Diproses" sebelum
+// admin diberi pengingat. Lewat dari ini → notifikasi ke perangkat admin.
+const STUCK_PROCESSING_MINUTES = 30;
+// Seberapa sering pengingat diulang selama pesanan itu masih menggantung.
+const STUCK_REMINDER_REPEAT_MINUTES = 60;
+// Kunci localStorage penanda status "Diproses" per pesanan.
+const PROCESSING_TRACKER_KEY = 'risolpro_processing_tracker';
+
+// 🕒 Pelacak status "Diproses" per pesanan (disimpan di localStorage):
+// since    = kapan pesanan mulai berstatus "Diproses" (ms epoch)
+// notified = kapan terakhir admin diberi pengingat soal pesanan itu
+interface ProcessingTracker {
+  since: Record<string, number>;
+  notified: Record<string, number>;
+}
+
+function loadProcessingTracker(): ProcessingTracker {
+  if (typeof window === 'undefined') return { since: {}, notified: {} };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PROCESSING_TRACKER_KEY) || '{}');
+    return {
+      since: parsed?.since && typeof parsed.since === 'object' ? parsed.since : {},
+      notified: parsed?.notified && typeof parsed.notified === 'object' ? parsed.notified : {},
+    };
+  } catch {
+    return { since: {}, notified: {} };
+  }
+}
+
+function saveProcessingTracker(tracker: ProcessingTracker) {
+  try {
+    localStorage.setItem(PROCESSING_TRACKER_KEY, JSON.stringify(tracker));
+  } catch {
+    // localStorage tidak tersedia — pengingat hanya jadi andalan push
+  }
+}
+
 export default function SellerDashboardPage() {
   const router = useRouter();
 
@@ -130,20 +167,6 @@ export default function SellerDashboardPage() {
   const openAddProduct = () => {
     setEditingProduct(null);
     setProductForm(EMPTY_PRODUCT_FORM);
-    setShowProductModal(true);
-  };
-
-  const openEditProduct = (p: DbProduct) => {
-    setEditingProduct(p);
-    setProductForm({
-      name: p.name || '',
-      price: String(p.price ?? ''),
-      description: p.description || '',
-      badge: p.badge || '',
-      image: p.image || '',
-      category: p.category || 'Gurih',
-      stock: p.stock !== undefined ? String(p.stock) : '',
-    });
     setShowProductModal(true);
   };
 
@@ -576,17 +599,6 @@ export default function SellerDashboardPage() {
     setSavingQr(false);
   };
 
-  const toggleProductActive = async (p: DbProduct) => {
-    const newValue = !p.is_active;
-    const { error } = await supabase.from('products').update({ is_active: newValue }).eq('id', p.id);
-    if (error) {
-      showToast('Gagal mengubah status ketersediaan');
-    } else {
-      setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, is_active: newValue } : x)));
-      showToast(newValue ? `"${p.name}" kini tersedia di beranda` : `"${p.name}" disembunyikan dari beranda`);
-    }
-  };
-
   const confirmDeleteProduct = async () => {
     if (!deleteTarget) return;
     setDeletingProduct(true);
@@ -609,6 +621,9 @@ export default function SellerDashboardPage() {
 
 
   const [orders, setOrders] = useState<Order[]>([]);
+  // Peta pesanan yang menggantung di status "Diproses" → lama menggantung (menit).
+  // Diisi oleh syncProcessingTracker() setiap data pesanan dimuat ulang.
+  const [stuckProcessingMap, setStuckProcessingMap] = useState<Record<string, number>>({});
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [orderSearch, setOrderSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('Semua');
@@ -813,9 +828,100 @@ export default function SellerDashboardPage() {
       showToast('Gagal memuat data pesanan dari database');
     } else {
       setOrders(data || []);
+      // 🕒 Cek pesanan yang menggantung di status "Diproses" & kirim pengingat
+      // ke admin kalau sudah terlalu lama (lihat syncProcessingTracker).
+      syncProcessingTracker(data || []);
     }
     setLoadingOrders(false);
   };
+
+  // 🕒 Sinkronkan pelacak status "Diproses" + kirim pengingat kalau ada
+  // pesanan yang menggantung terlalu lama. Dipanggil setiap data pesanan
+  // dimuat ulang (polling 30 detik, realtime, atau saat tab difokuskan).
+  //
+  // Pelacaknya disimpan di localStorage supaya waktu menggantung tetap
+  // terhitung Even kalau admin menutup lalu membuka dashboard lagi.
+  function syncProcessingTracker(nextOrders: Order[]) {
+    const tracker = loadProcessingTracker();
+    const now = Date.now();
+    const processingIds = new Set(
+      nextOrders.filter((o) => o.status === 'Diproses').map((o) => String(o.id))
+    );
+    let changed = false;
+
+    // Pesanan yang sudah tidak "Diproses" → hapus penandanya (siap dihitung ulang).
+    Object.keys(tracker.since).forEach((id) => {
+      if (!processingIds.has(id)) {
+        delete tracker.since[id];
+        delete tracker.notified[id];
+        changed = true;
+      }
+    });
+    // Pesanan yang baru masuk status "Diproses" → mulai dihitung dari sekarang.
+    processingIds.forEach((id) => {
+      if (!tracker.since[id]) {
+        tracker.since[id] = now;
+        changed = true;
+      }
+    });
+
+    // Hitung pesanan yang sudah melewati batas waktu menggantung.
+    const threshold = STUCK_PROCESSING_MINUTES * 60 * 1000;
+    const stuck: Record<string, number> = {};
+    processingIds.forEach((id) => {
+      const since = tracker.since[id];
+      if (since && now - since >= threshold) {
+        stuck[id] = Math.floor((now - since) / 60000);
+      }
+    });
+    setStuckProcessingMap(stuck);
+
+    // Pesanan yang belum diberi tahu (atau sudah lewat jeda pengulangan)
+    // → kirim pengingat supaya admin tidak lupa menyelesaikan pesanan.
+    const repeat = STUCK_REMINDER_REPEAT_MINUTES * 60 * 1000;
+    const fresh = Object.keys(stuck).filter((id) => {
+      const last = tracker.notified[id];
+      return !last || now - last >= repeat;
+    });
+    if (fresh.length > 0) {
+      fresh.forEach((id) => {
+        tracker.notified[id] = now;
+      });
+      changed = true;
+
+      const stuckOrders = nextOrders.filter((o) => fresh.includes(String(o.id)));
+      const first = stuckOrders[0];
+      if (first) {
+        const extra = stuckOrders.length - 1;
+        const minutes = stuck[String(first.id)];
+        // Tanpa emoji — notifikasi harus terbaca jelas di semua perangkat.
+        const title = 'Peringatan: Pesanan Menunggu Diproses Terlalu Lama';
+        const body =
+          `Pesanan #ORD-${first.id} sudah berstatus "${first.status}" selama ${minutes} menit. ` +
+          (extra > 0 ? `Ada ${extra} pesanan lain yang menggantung. ` : '') +
+          'Segera selesaikan ya!';
+        const url = `/seller/dashboard?tab=orders&orderId=${first.id}`;
+
+        // 📲 Web push ke SEMUA perangkat admin (HP & laptop).
+        fetch('/api/push/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userKey: ADMIN_PUSH_KEY,
+            title,
+            body,
+            url,
+            tag: 'admin-stuck-processing',
+          }),
+        }).catch(() => {});
+
+        // 🔔 Notifikasi lokal di perangkat yang sedang membuka dashboard.
+        showLocalNotification(title, body, url, 'admin-stuck-processing');
+      }
+    }
+
+    if (changed) saveProcessingTracker(tracker);
+  }
 
   // Helper: kirim email notifikasi pesanan siap antar (fire & forget).
   // Isi email otomatis menyesuaikan cara pengiriman yang dipilih user:
@@ -865,105 +971,7 @@ export default function SellerDashboardPage() {
     }).catch(() => {});
   };
 
-  // Kurangi stok produk secara real-time setiap kali pesanan diproses / diselesaikan.
-  // Status stok di tabel products akan ikut turun, dan jika stok habis (0) maka
-  // status produk otomatis berubah jadi "Habis" (is_active = false).
-  const deductOrderStock = async (order: any) => {
-    // Validasi: produk harus ada dalam bentuk array dengan field id & quantity yang valid.
-    if (!order || !order.products || !Array.isArray(order.products)) {
-      // Tidak ada data produk dalam pesanan ini — tampilkan notifikasi ke admin.
-      showToast('Data produk dalam pesanan tidak ditemukan — stok tidak dapat dikurangi.');
-      return;
-    }
-
-    // Terima id sebagai number atau string (karena jsonb bisa mengubah type).
-    const validItems = order.products.filter(
-      (item: any) =>
-        item &&
-        (typeof item.id === 'number' || typeof item.id === 'string') &&
-        typeof item.quantity === 'number'
-    );
-
-    if (validItems.length === 0) {
-      // Semua item tidak valid — tampilkan notifikasi ke admin.
-      showToast('Data produk dalam pesanan tidak valid — stok tidak dapat dikurangi.');
-      return;
-    }
-
-    type StockUpdate = { id: number; quantity: number };
-    const stockUpdates: StockUpdate[] = validItems.map((item: any) => ({
-      // Konversi id ke number (jika string).
-      id: typeof item.id === 'string' ? Number(item.id) : item.id,
-      quantity: Math.max(1, item.quantity), // quantity minimal 1
-    }));
-
-    // Pastikan semua id adalah number yang valid.
-    const filteredUpdates = stockUpdates.filter((u) => !isNaN(u.id));
-
-    if (filteredUpdates.length === 0) {
-      showToast('Tidak ada produk valid dalam pesanan — stok tidak dapat dikurangi.');
-      return;
-    }
-
-    // 1) Ambil stok terkini semua produk yang terlibat (supaya timpa-an tidak ketimpa)
-    const productIds = [...new Set(filteredUpdates.map((u) => u.id))];
-    const { data: currentProducts } = await supabase
-      .from('products')
-      .select('id, stock, is_active, name')
-      .in('id', productIds);
-
-    if (!currentProducts || currentProducts.length === 0) {
-      // Produk tidak ditemukan di database — mungkin sudah dihapus.
-      return;
-    }
-
-    const stockMap = new Map(currentProducts.map((p: any) => [p.id, p]));
-
-    // 2) Hitung stok baru per produk & kumpulkan yang habis
-    type UpdateRow = { id: number; stock: number };
-    const updates: UpdateRow[] = [];
-    const depletedProducts: string[] = [];
-
-    for (const u of filteredUpdates) {
-      const product = stockMap.get(u.id);
-      if (!product) continue;
-
-      const currentStock = Number(product.stock ?? 0);
-      const newStock = Math.max(0, currentStock - u.quantity);
-
-      updates.push({ id: product.id, stock: newStock });
-
-      if (newStock === 0 && !product.is_active) {
-        depletedProducts.push(product.name);
-      }
-    }
-
-    if (updates.length === 0) return;
-
-    // 3) Commit ke Supabase: set stok ke nilai baru per produk
-    for (const u of updates) {
-      await supabase
-        .from('products')
-        .update({ stock: u.stock, is_active: u.stock === 0 ? false : undefined })
-        .eq('id', u.id);
-    }
-
-    // 4) Refresh state produk lokal agar UI sinkron
-    setProducts((prev) =>
-      prev.map((p) => {
-        const u = updates.find((x) => x.id === p.id);
-        if (!u) return p;
-        const next: any = { ...p, stock: u.stock };
-        if (u.stock === 0) next.is_active = false;
-        return next;
-      })
-    );
-
-    // 5) Notifikasi ke admin bila ada produk yang stoknya habis dalam pesanan ini
-    if (depletedProducts.length > 0) {
-      showToast(`Stok "${depletedProducts.join('", "')}" habis! Produk otomatis ditandai "Habis".`);
-    }
-  };  // 💳 VERIFIKASI PEMBAYARAN QR E-WALLET — dipanggil admin setelah cek dana masuk.
+  // 💳 VERIFIKASI PEMBAYARAN QR E-WALLET — dipanggil admin setelah cek dana masuk.
   // Tandai payment_verified = true + status jadi "Diproses", lalu kirim email
   // konfirmasi & push notification ke HP pembeli (muncul walau Chrome ditutup).
   const verifyQrPayment = async (order: Order) => {
@@ -1466,7 +1474,6 @@ export default function SellerDashboardPage() {
       showToast(`Pesanan #ORD-${orderIdNum} tidak ditemukan`);
     }
     // Dijalankan sekali setelah data pesanan selesai dimuat.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isChecking, loadingOrders, orders]);
 
   // ============= REALTIME + AUTO-REFRESH =============
@@ -1822,6 +1829,17 @@ export default function SellerDashboardPage() {
     () => orders.filter((o) => o.status === 'Pending' || o.status === 'Menunggu Konfirmasi').slice(0, 8),
     [orders]
   );
+  // 🔵 Pesanan yang MASIH berstatus "Diproses" — dikelompokkan terpisah dari
+  // pesanan pending supaya admin punya pengingat bahwa masih ada pesanan
+  // yang belum diselesaikan (tidak boleh terlupakan sampai "Selesai").
+  const processingOrdersList = useMemo(
+    () => orders.filter((o) => o.status === 'Diproses').slice(0, 8),
+    [orders]
+  );
+
+  // ⏱️ Jumlah pesanan yang sudah menggantung di status "Diproses" lebih dari
+  // STUCK_PROCESSING_MINUTES menit (isi dari syncProcessingTracker).
+  const stuckCount = Object.keys(stuckProcessingMap).length;
 
   const navItems: { id: Tab; label: string; icon: ReactNode }[] = [
     {
@@ -2046,45 +2064,127 @@ export default function SellerDashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* 🔔 Notifikasi pesanan pending */}
+            {/* 🔔 Notifikasi pesanan: MENUNGGU (oranye) & SEDANG DIPROSES (biru) */}
             <div className="relative">
               <button
                 onClick={() => setShowNotifications((v) => !v)}
-                className="relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
-                title="Notifikasi pesanan menunggu diproses"
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center transition cursor-pointer"
+                title={
+                  pendingOrdersList.length + processingOrdersList.length > 0
+                    ? `${pendingOrdersList.length} pesanan menunggu diproses • ${processingOrdersList.length} pesanan sedang diproses`
+                    : 'Tidak ada pesanan yang perlu diproses'
+                }
               >
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-4.5 h-4.5 text-slate-600">
                   <path d="M18 8a6 6 0 00-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 01-3.46 0" />
                 </svg>
-                {pendingOrdersList.length > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4.5 h-4.5 bg-red-500 text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white">{pendingOrdersList.length}</span>
-                )}
+                {/* 🟠 Badge oranye — pesanan masih MENUNGGU (Pending / Menunggu Konfirmasi) */}
               </button>
+              {pendingOrdersList.length > 0 && (
+                <button
+                  onClick={() => { setActiveTab('orders'); setStatusFilter('Semua'); setShowNotifications(false); }}
+                  className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-orange-500 text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white cursor-pointer hover:bg-orange-600 transition"
+                  title={`${pendingOrdersList.length} pesanan menunggu diproses — klik untuk melihat`}
+                >
+                  {pendingOrdersList.length}
+                </button>
+              )}
+                {/* 🔵 Badge biru — pesanan masih DIPROSES */}
+              {processingOrdersList.length > 0 && (
+                <button
+                  onClick={() => { setActiveTab('orders'); setStatusFilter('Diproses'); setShowNotifications(false); }}
+                  className="absolute -bottom-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 bg-blue-500 text-white text-[9px] font-black rounded-full flex items-center justify-center ring-2 ring-white cursor-pointer hover:bg-blue-600 transition"
+                  title={`${processingOrdersList.length} pesanan sedang diproses — klik untuk melihat`}
+                >
+                  {processingOrdersList.length}
+                </button>
+              )}
               {showNotifications && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)}></div>
-                  <div className="absolute right-0 top-full mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
-                    <div className="p-4 border-b border-slate-100">
-                      <p className="text-xs font-black text-slate-900">Pesanan Menunggu Diproses</p>
+                  <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
+                    <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-black text-slate-900">Notifikasi Pesanan</p>
+                        <p className="text-[10px] text-slate-400 font-medium mt-0.5">Pesanan yang belum selesai ditangani</p>
+                      </div>
+                      {pendingOrdersList.length + processingOrdersList.length > 0 && (
+                        <span className="text-[10px] font-black bg-slate-900 text-white px-2 py-1 rounded-full shrink-0">{pendingOrdersList.length + processingOrdersList.length}</span>
+                      )}
                     </div>
-                    <div className="max-h-72 overflow-y-auto">
+                    <div className="max-h-96 overflow-y-auto">
+                      {/* 🟠 Grup 1 — MENUNGGU DIPROSES (oranye) */}
+                      <div className="px-4 py-2.5 bg-orange-50 border-b border-orange-100 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-orange-600">
+                          <span className="w-5 h-5 rounded-full bg-orange-500 text-white flex items-center justify-center shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                          </span>
+                          Menunggu Diproses
+                        </span>
+                        <span className="text-[10px] font-black bg-orange-500 text-white px-2 py-0.5 rounded-full shrink-0">{pendingOrdersList.length}</span>
+                      </div>
                       {pendingOrdersList.length === 0 ? (
-                        <p className="text-center text-xs text-slate-400 font-medium py-8">Tidak ada pesanan pending</p>
+                        <p className="text-center text-xs text-slate-400 font-medium py-6">Tidak ada pesanan menunggu diproses</p>
                       ) : (
                         pendingOrdersList.map((o) => (
-                          <button key={o.id} onClick={() => { setViewingOrder(o); setShowNotifications(false); }} className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 transition text-left cursor-pointer border-b border-slate-50 last:border-0">
+                          <button key={o.id} onClick={() => { setViewingOrder(o); setShowNotifications(false); }} className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-orange-50/70 transition text-left cursor-pointer border-b border-slate-50 last:border-0">
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-slate-800 truncate">#{o.id} — {o.buyer_name}</p>
                               <p className="text-[10px] text-slate-400 font-medium">Rp {Number(o.total_price).toLocaleString('id-ID')}</p>
                             </div>
-                            <span className={`text-[9px] font-black px-2 py-1 rounded-full shrink-0 ${o.status === 'Menunggu Konfirmasi' ? 'text-orange-600 bg-orange-50' : 'text-amber-600 bg-amber-50'}`}>{o.status}</span>
+                            <span className={`text-[9px] font-black px-2 py-1 rounded-full shrink-0 ${o.status === 'Menunggu Konfirmasi' ? 'bg-orange-100 text-orange-700' : 'bg-orange-50 text-orange-600'}`}>{o.status}</span>
                           </button>
                         ))
                       )}
+                      {pendingOrdersList.length > 0 && (
+                        <button onClick={() => { setActiveTab('orders'); setStatusFilter('Semua'); setShowNotifications(false); }} className="w-full text-center text-[10px] font-black text-orange-600 hover:bg-orange-50 py-2.5 transition cursor-pointer border-b border-slate-100">
+                          Lihat Semua Pesanan Menunggu
+                        </button>
+                      )}
+
+                      {/* 🔵 Grup 2 — SEDANG DIPROSES (biru) */}
+                      <div className="px-4 py-2.5 bg-blue-50 border-b border-blue-100 flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-blue-600">
+                          <span className="w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><circle cx="12" cy="12" r="10" /><polyline points="12 12 15 12" /><path d="M12 12l2.2 2.2" /></svg>
+                          </span>
+                          Sedang Diproses
+                        </span>
+                        <span className="flex items-center gap-1.5 shrink-0">
+                          {stuckCount > 0 && (
+                            <span className="text-[10px] font-black bg-red-500 text-white px-2 py-0.5 rounded-full" title={`${stuckCount} pesanan menggantung di status Diproses lebih dari ${STUCK_PROCESSING_MINUTES} menit`}>
+                              {stuckCount} terlambat
+                            </span>
+                          )}
+                          <span className="text-[10px] font-black bg-blue-500 text-white px-2 py-0.5 rounded-full shrink-0">{processingOrdersList.length}</span>
+                        </span>
+                      </div>
+                      {processingOrdersList.length === 0 ? (
+                        <p className="text-center text-xs text-slate-400 font-medium py-6">Tidak ada pesanan sedang diproses</p>
+                      ) : (
+                        processingOrdersList.map((o) => (
+                          <button key={o.id} onClick={() => { setViewingOrder(o); setShowNotifications(false); }} className="w-full flex items-center justify-between gap-2 px-4 py-3 hover:bg-blue-50/70 transition text-left cursor-pointer border-b border-slate-50 last:border-0">
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-800 truncate">#{o.id} — {o.buyer_name}</p>
+                              <p className="text-[10px] text-slate-400 font-medium">Rp {Number(o.total_price).toLocaleString('id-ID')}</p>
+                            </div>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              {stuckProcessingMap[String(o.id)] != null && (
+                                <span className="text-[9px] font-black px-2 py-1 rounded-full bg-red-50 text-red-600 border border-red-100" title={`Sudah menggantung di status Diproses selama ${stuckProcessingMap[String(o.id)]} menit`}>
+                                  {stuckProcessingMap[String(o.id)]} mnt
+                                </span>
+                              )}
+                              <span className="text-[9px] font-black px-2 py-1 rounded-full shrink-0 bg-blue-50 text-blue-600">{o.status}</span>
+                            </span>
+                          </button>
+                        ))
+                      )}
+                      {processingOrdersList.length > 0 && (
+                        <button onClick={() => { setActiveTab('orders'); setStatusFilter('Diproses'); setShowNotifications(false); }} className="w-full text-center text-[10px] font-black text-blue-600 hover:bg-blue-50 py-2.5 transition cursor-pointer">
+                          Lihat Semua Pesanan Diproses
+                        </button>
+                      )}
                     </div>
-                    {pendingOrdersList.length > 0 && (
-                      <button onClick={() => { setActiveTab('orders'); setStatusFilter('Semua'); setShowNotifications(false); }} className="w-full text-center text-xs font-black text-orange-600 hover:bg-orange-50 py-3 transition cursor-pointer">Lihat Semua</button>
-                    )}
                   </div>
                 </>
               )}
@@ -2168,7 +2268,7 @@ export default function SellerDashboardPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4">
                 <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
                   <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center mb-4">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
@@ -2197,13 +2297,26 @@ export default function SellerDashboardPage() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Total Pendapatan</p>
                 </div>
                 <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+                  <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-4">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
                       <circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />
                     </svg>
                   </div>
                   <p className="text-2xl font-black text-slate-900">{stats.pending}</p>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Menunggu Diproses</p>
+                </div>
+                {/* 🔵 Sedang Diproses — kartu biru, sama dengan warna badge notifikasi */}
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                      <circle cx="12" cy="12" r="10" /><polyline points="12 12 15 12" /><path d="M12 12l2.2 2.2" />
+                    </svg>
+                  </div>
+                  <p className="text-2xl font-black text-slate-900">{stats.processing}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Sedang Diproses</p>
+                  {stuckCount > 0 && (
+                    <p className="text-[10px] font-black text-red-500 mt-1.5">{stuckCount} menggantung &gt; {STUCK_PROCESSING_MINUTES} mnt</p>
+                  )}
                 </div>
               </div>
 
@@ -2228,8 +2341,8 @@ export default function SellerDashboardPage() {
                   <h4 className="font-black text-slate-900 text-sm mb-6">Status Pesanan</h4>
                   <div className="space-y-4">
                     <div>
-                      <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-amber-600">Pending</span><span className="text-slate-900">{stats.pending}</span></div>
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-amber-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.pending / stats.totalOrders) * 100 : 0}%` }}></div></div>
+                      <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-orange-600">Pending</span><span className="text-slate-900">{stats.pending}</span></div>
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div className="h-full bg-orange-500 rounded-full" style={{ width: `${stats.totalOrders ? (stats.pending / stats.totalOrders) * 100 : 0}%` }}></div></div>
                     </div>
                     <div>
                       <div className="flex justify-between text-xs font-bold mb-1.5"><span className="text-blue-600">Diproses</span><span className="text-slate-900">{stats.processing}</span></div>
