@@ -42,7 +42,8 @@ export default function AuthPage() {
     setSuccessMsg('');
 
     try {
-      await new Promise((res) => setTimeout(res, 500)); // Simulasi jeda mulus
+      // ⏱️ Tanpa jeda artifisial — login/register langsung diproses begitu
+      // tombol ditekan, supaya splash screen tampil tanpa menunggu sedikitpun.
 
       if (isLogin) {
         // --- PROSES LOGIN ---

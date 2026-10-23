@@ -1,6 +1,6 @@
 // app/page.tsx
 'use client';
-import { useState, useEffect, useRef, type CSSProperties } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/Lib/supabase';
@@ -9,6 +9,7 @@ import { subscribeToOrderRealtime } from '@/Lib/realtime';
 import { useSessionGuard } from '@/Lib/session-guard';
 import { useCartPop, CART_FLY_ARRIVED_EVENT } from '@/Lib/use-cart-pop';
 import BottomNavBeranda from '@/components/BottomNavBeranda';
+import SplashScreen from '@/components/SplashScreen';
 
 
 interface Product {
@@ -115,6 +116,10 @@ export default function Home() {
   } | null>(null);
   // 🛒 Pop ikon keranjang versi desktop (tombol melayang kanan bawah).
   const desktopCartPop = useCartPop();
+  // 🎬 Sapaan splash screen pasca regis/login — null = splash tidak tampil.
+  // `isNew` menentukan kalimatnya: user baru regis = "Selamat Datang di
+  // RisolPro Store", user terdaftar yang login ulang = "Selamat Datang Kembali".
+  const [splashGreeting, setSplashGreeting] = useState<{ name: string; isNew: boolean } | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
   // 👁️ Notifikasi yang sedang dibuka detailnya — tampil di modal, jadi user
@@ -145,6 +150,28 @@ export default function Home() {
   // supaya keranjang tiap user benar-benar terpisah. Kalau tidak ada sesi
   // login, tidak ada kunci yang valid (memang keranjang hanya untuk user login).
   const getCartKey = (session: any) => (session?.email ? `cart_${session.email}` : null);
+
+  // 🎬 Flag sapaan splash (diset halaman /auth saat regis/login berhasil)
+  // dibaca di useLayoutEffect — React menjalankannya SEBELUM browser
+  // menggambar layar, jadi splash sudah menutupi beranda pada frame pertama:
+  // tidak ada kilasan beranda & tidak ada jeda sedikitpun menuju splash.
+  // Flag berformat JSON { name, isNew }. String polos (sisa format lama)
+  // diperlakukan sebagai user lama supaya tetap kompatibel.
+  useLayoutEffect(() => {
+    const rawSplashFlag = localStorage.getItem('just_logged_in');
+    if (!rawSplashFlag) return;
+    localStorage.removeItem('just_logged_in');
+    let splashName = rawSplashFlag;
+    let splashIsNew = false;
+    try {
+      const parsed = JSON.parse(rawSplashFlag);
+      if (parsed && typeof parsed.name === 'string' && parsed.name.trim()) {
+        splashName = parsed.name;
+        splashIsNew = Boolean(parsed.isNew);
+      }
+    } catch {}
+    setSplashGreeting({ name: splashName, isNew: splashIsNew });
+  }, []);
 
   useEffect(() => {
     setIsMounted(true);
@@ -198,29 +225,8 @@ export default function Home() {
       showToast('Akun Anda telah dihapus admin. Silakan daftar kembali.');
     }
 
-    // 🎉 Sapaan setelah user berhasil regis/login (flag diset dari halaman
-    // /auth). Tampil sebagai toast di bawah — TIDAK ada splash full-screen
-    // lagi, jadi beranda langsung terlihat & bisa dipakai tanpa jeda.
-    // Flag berformat JSON { name, isNew }. String polos (sisa format lama)
-    // diperlakukan sebagai user lama supaya tetap kompatibel.
-    const rawSplashFlag = localStorage.getItem('just_logged_in');
-    if (rawSplashFlag) {
-      localStorage.removeItem('just_logged_in');
-      let splashName = rawSplashFlag;
-      let splashIsNew = false;
-      try {
-        const parsed = JSON.parse(rawSplashFlag);
-        if (parsed && typeof parsed.name === 'string' && parsed.name.trim()) {
-          splashName = parsed.name;
-          splashIsNew = Boolean(parsed.isNew);
-        }
-      } catch {}
-      showToast(
-        splashIsNew
-          ? `Selamat Datang di RisolPro Store, ${splashName}!`
-          : `Selamat Datang Kembali, ${splashName}!`
-      );
-    }
+    // 🎉 Sapaan setelah user berhasil regis/login diproses di useLayoutEffect
+    // di atas — tampil sebagai splash screen full-screen tanpa jeda.
 
     // 🛒 Tombol keranjang di bottom nav halaman lain mengarah ke sini —
     // begitu beranda terbuka, drawer keranjang langsung ditampilkan.
@@ -991,6 +997,15 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-orange-500 selection:text-white relative overflow-x-hidden">
       
+      {/* 🎬 SPLASH SCREEN PASCA LOGIN + 🍞 TOAST NOTIFICATION */}
+      {splashGreeting && (
+        <SplashScreen
+          name={splashGreeting.name}
+          isNew={splashGreeting.isNew}
+          onDone={() => setSplashGreeting(null)}
+        />
+      )}
+
       {/* 🍞 TOAST NOTIFICATION */}
       {toastMessage && (
         <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50 bg-slate-900 text-white pl-4 pr-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-3 border border-white/10 ring-2 ring-orange-500/30 animate-bounce">
