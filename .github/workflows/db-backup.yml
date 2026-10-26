@@ -41,6 +41,13 @@ jobs:
           major="${major:-17}"
           echo "Pasang postgresql-client-$major"
           sudo apt-get install -y -qq "postgresql-client-$major"
+          # binary versi ada di /usr/lib/postgresql/<major>/bin — /usr/bin/pg_dump bisa nyangkut di versi lama
+          newest="$(ls -1 /usr/lib/postgresql/*/bin/pg_dump 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$newest" ]; then
+            echo "::error::binary pg_dump postgresql-client-$major tidak ditemukan"
+            exit 1
+          fi
+          sudo ln -sf "$newest" /usr/local/bin/pg_dump
           pg_dump --version
 
       - name: Dump database
