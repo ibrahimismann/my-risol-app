@@ -16,12 +16,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Pastikan pg_dump tersedia
+      - name: Pasang pg_dump terbaru (>= versi server Supabase)
         run: |
-          if ! command -v pg_dump >/dev/null 2>&1; then
+          set -euo pipefail
+          # pg_dump cuma bisa dump server versi sama/lebih lama.
+          # Runner bawaan kebanyakan pg_dump 16, server Supabase 17+ → ambil major terbaru dari PGDG.
+          . /etc/os-release
+          get_major() {
+            apt-cache search --names-only '^postgresql-client-[0-9]+$' \
+              | grep -oE 'postgresql-client-[0-9]+' | sed 's/.*-//' | sort -n | tail -1 || true
+          }
+          sudo apt-get update -qq
+          major="$(get_major)"
+          if [ -z "$major" ] || [ "$major" -le 16 ]; then
+            echo "Repo PGDG belum ada/terlalu tua, tambah dulu..."
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+              https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
             sudo apt-get update -qq
-            sudo apt-get install -y -qq postgresql-client
+            major="$(get_major)"
           fi
+          major="${major:-17}"
+          echo "Pasang postgresql-client-$major"
+          sudo apt-get install -y -qq "postgresql-client-$major"
           pg_dump --version
 
       - name: Dump database
