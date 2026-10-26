@@ -1,0 +1,74 @@
+name: Daily DB Backup
+
+on:
+  schedule:
+    - cron: "23 2 * * *" # tiap hari 02:23 UTC (09:23 WIB)
+  workflow_dispatch: # bisa dijalankan manual dari tab Actions
+
+permissions:
+  contents: write
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pastikan pg_dump tersedia
+        run: |
+          if ! command -v pg_dump >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          pg_dump --version
+
+      - name: Dump database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::Secret SUPABASE_DB_URL belum di-set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          mkdir -p backups
+          pg_dump --no-owner --no-privileges -Fc \
+            -f "backups/supabase-$(date -u +%Y-%m-%d).dump" \
+            "$SUPABASE_DB_URL"
+          ls -lh backups
+
+      - name: Simpan dump ke branch db-backups
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          DEST="$RUNNER_TEMP/db-backups"
+          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          rm -rf "$DEST"
+          if ! git clone -q --depth 1 --branch db-backups "$URL" "$DEST"; then
+            mkdir -p "$DEST"
+            git -C "$DEST" init -q
+            git -C "$DEST" checkout -q -b db-backups
+            git -C "$DEST" remote add origin "$URL"
+          fi
+
+          rm -f "$DEST"/*.dump
+          cp backups/*.dump "$DEST"/
+
+          # simpan 30 dump terbaru saja
+          (cd "$DEST" && ls -1t -- *.dump | tail -n +31 | xargs -r rm -f)
+
+          git -C "$DEST" add -A
+          if git -C "$DEST" diff --cached --quiet; then
+            echo "Tidak ada perubahan."
+            exit 0
+          fi
+          git -C "$DEST" commit -q -m "backup $(date -u '+%Y-%m-%d %H:%M UTC')"
+          git -C "$DEST" push -q --force-with-lease origin db-backups
+          echo "Backup tersimpan di branch db-backups."
