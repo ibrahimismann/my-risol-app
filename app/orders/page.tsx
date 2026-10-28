@@ -915,7 +915,7 @@ function OrdersContent() {
 
               {/* WhatsApp Admin */}
               <a
-                href="https://wa.me/6288211533529"
+                href="https://wa.me/6281314527940"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-emerald-50 text-emerald-600 hover:bg-emerald-100 text-xs font-black transition"
