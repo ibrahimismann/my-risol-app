@@ -1660,13 +1660,13 @@ export default function SellerDashboardPage() {
   // ============= STATS (Overview) =============
   const stats = useMemo(() => {
     const totalOrders = orders.length;
-    const totalRevenue = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+    const allTimeRevenue = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
     const pending = orders.filter((o) => o.status === 'Pending').length;
     const processing = orders.filter((o) => o.status === 'Diproses').length;
     const done = orders.filter((o) => o.status === 'Selesai').length;
     // 🟣 Pesanan QR E-Wallet yang masih nunggu admin verifikasi pembayaran
     const awaitingVerification = orders.filter((o) => o.status === 'Menunggu Konfirmasi' && !o.payment_verified).length;
-    const avgOrder = totalOrders > 0 ? Math.round(totalRevenue / totalOrders) : 0;
+    const avgOrder = totalOrders > 0 ? Math.round(allTimeRevenue / totalOrders) : 0;
 
     // 💳 Rincian berdasarkan metode pembayaran (QR E-Wallet = metode QR)
     const codOrders = orders.filter((o) => !(o.payment_method || '').toUpperCase().includes('QR'));
@@ -1687,6 +1687,14 @@ export default function SellerDashboardPage() {
       const total = orders.filter((o) => new Date(o.created_at).toDateString() === key).reduce((sum, o) => sum + Number(o.total_price || 0), 0);
       return { label: d.toLocaleDateString('id-ID', { weekday: 'short' }), total };
     });
+    // 💰 Total Pendapatan mengikuti jendela yang SAMA dengan grafik di atas:
+    // hari ini + 6 hari sebelumnya (rolling), jadi "reset" sendiri tiap hari.
+    // Pesanan yang lebih dari 7 hari tidak ikut dihitung (all-time tetap ada
+    // di allTimeRevenue kalau sewaktu-waktu dibutuhkan).
+    const weekKeys = new Set(last7Days.map((d) => d.toDateString()));
+    const totalRevenue = orders
+      .filter((o) => weekKeys.has(new Date(o.created_at).toDateString()))
+      .reduce((sum, o) => sum + Number(o.total_price || 0), 0);
     const maxRevenue = Math.max(...revenueByDay.map((r) => r.total), 1);
 
     // 📊 Top products by order count — hanya produk yang MASIH ADA di menu.
@@ -2099,10 +2107,11 @@ export default function SellerDashboardPage() {
                   {processingOrdersList.length}
                 </button>
               )}
+              </div>
               {showNotifications && (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setShowNotifications(false)}></div>
-                  <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
+                  <div className="absolute right-6 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-xl border border-slate-100 z-40 overflow-hidden">
                     <div className="p-4 border-b border-slate-100 flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-black text-slate-900">Notifikasi Pesanan</p>
@@ -2188,8 +2197,6 @@ export default function SellerDashboardPage() {
                   </div>
                 </>
               )}
-            </div>
-
             {/* Tombol logout eksplisit — selalu terlihat, tidak perlu buka dropdown */}
             <button
               onClick={() => setShowLogoutConfirm(true)}
@@ -2294,7 +2301,7 @@ export default function SellerDashboardPage() {
                     </svg>
                   </div>
                   <p className="text-xl font-black text-slate-900">Rp {stats.totalRevenue.toLocaleString('id-ID')}</p>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Total Pendapatan</p>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Total Pendapatan (7 Hari)</p>
                 </div>
                 <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
                   <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-4">
@@ -2306,7 +2313,8 @@ export default function SellerDashboardPage() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-1">Menunggu Diproses</p>
                 </div>
                 {/* 🔵 Sedang Diproses — kartu biru, sama dengan warna badge notifikasi */}
-                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300">
+                {/* col-span-2 di layar kecil: kartu ke-5 nggak jadi yatim di baris baru, lebar penuh dulu */}
+                <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 col-span-2 lg:col-span-1">
                   <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-4">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
                       <circle cx="12" cy="12" r="10" /><polyline points="12 12 15 12" /><path d="M12 12l2.2 2.2" />
