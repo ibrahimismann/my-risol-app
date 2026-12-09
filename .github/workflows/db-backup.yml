@@ -69,22 +69,32 @@ jobs:
             "$SUPABASE_DB_URL"
           ls -lh backups
 
-      - name: Simpan dump ke branch db-backups
+      # Repo utama PUBLIK, jadi dump TIDAK boleh di-commit ke sini.
+      # Dump hanya diunggah kalau 2 secret ini di-set:
+      #   BACKUP_REPO  = owner/nama-repo-backup (repo PRIVATE terpisah)
+      #   BACKUP_TOKEN = PAT milik akun itu, scope `repo`
+      - name: Simpan dump ke repo backup private (opsional)
         env:
-          GH_TOKEN: ${{ github.token }}
+          BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+          BACKUP_TOKEN: ${{ secrets.BACKUP_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${BACKUP_REPO:-}" ] || [ -z "${BACKUP_TOKEN:-}" ]; then
+            echo "::warning::BACKUP_REPO / BACKUP_TOKEN belum di-set — dump tidak diunggah. Repo utama sudah publik, jadi dump tidak boleh disimpan di sini."
+            exit 0
+          fi
+
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           DEST="$RUNNER_TEMP/db-backups"
-          URL="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          URL="https://x-access-token:${BACKUP_TOKEN}@github.com/${BACKUP_REPO}.git"
 
           rm -rf "$DEST"
-          if ! git clone -q --depth 1 --branch db-backups "$URL" "$DEST"; then
+          if ! git clone -q "$URL" "$DEST"; then
             mkdir -p "$DEST"
             git -C "$DEST" init -q
-            git -C "$DEST" checkout -q -b db-backups
+            git -C "$DEST" checkout -q -b main
             git -C "$DEST" remote add origin "$URL"
           fi
 
@@ -100,8 +110,8 @@ jobs:
             exit 0
           fi
           git -C "$DEST" commit -q -m "backup $(date -u '+%Y-%m-%d %H:%M UTC')"
-          git -C "$DEST" push -q --force-with-lease origin db-backups
-          echo "Backup tersimpan di branch db-backups."
+          git -C "$DEST" push -q --force-with-lease origin HEAD:main
+          echo "Backup tersimpan di repo private ${BACKUP_REPO}."
 
       # Laporan dikirim SELALU (sukses maupun gagal) biar kejelas tiap jadwal.
       # Butuh 2 secret di Settings > Secrets and variables > Actions:
@@ -114,7 +124,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           BACKUP_STATUS: ${{ job.status }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BRANCH_URL: ${{ github.server_url }}/${{ github.repository }}/tree/db-backups
+          BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -134,7 +144,8 @@ jobs:
           TO = "ismanibrahim179@gmail.com"
           STATUS = os.environ.get("BACKUP_STATUS", "unknown")
           RUN_URL = os.environ.get("RUN_URL", "")
-          BRANCH_URL = os.environ.get("BRANCH_URL", "")
+          BACKUP_REPO = os.environ.get("BACKUP_REPO", "").strip()
+          BRANCH_URL = f"https://github.com/{BACKUP_REPO}" if BACKUP_REPO else ""
           REPO = os.environ.get("REPO", "")
 
           if not USER or not PW:
@@ -170,7 +181,7 @@ jobs:
           badge = "#f0fdf4" if ok else "#fef2f2"
           border = "#bbf7d0" if ok else "#fecaca"
           note = (
-              "Database berhasil di-dump dan disimpan ke branch db-backups. "
+              f"Database berhasil di-dump dan disimpan ke repo backup private ({BACKUP_REPO or 'belum di-set'}). "
               "Jika suatu saat kamu keluar/ter-logout dari Supabase, file dump ini "
               "bisa dipakai buat balikin datanya."
               if ok
@@ -188,13 +199,21 @@ jobs:
             Waktu    : {wib.strftime('%d-%m-%Y %H:%M')} WIB / {now.strftime('%d-%m-%Y %H:%M')} UTC
             Dump     :
           {dump_text}
-            Tersimpan di branch db-backups: {len(stored)} file
+            Tersimpan di repo backup private: {len(stored)} file
 
             Log run  : {RUN_URL}
             Branch   : {BRANCH_URL}
 
             {note}
           """
+
+          branch_link_html = ""
+          if BRANCH_URL:
+              branch_link_html = (
+                  '<tr><td align="center" style="padding-top:12px;">'
+                  f'<a href="{BRANCH_URL}" style="font-size:12px;color:#2563eb;font-weight:700;text-decoration:none;">'
+                  "Buka repo backup private</a></td></tr>"
+              )
 
           html_body = f"""<!DOCTYPE html>
           <html><body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -218,7 +237,7 @@ jobs:
                     <ul style="margin:0;padding-left:18px;font-size:13px;color:#475569;line-height:1.8;">{dump_items}</ul>
 
                     <p style="margin:16px 0 4px;font-size:13px;font-weight:800;color:#1e293b;">Riwayat tersimpan</p>
-                    <p style="margin:0;font-size:13px;color:#475569;">{len(stored)} file dump di branch <code>db-backups</code></p>
+                    <p style="margin:0;font-size:13px;color:#475569;">{len(stored)} file dump di repo backup private <code>{H.escape(BACKUP_REPO or '-')}</code></p>
 
                     <p style="margin:20px 0 0;font-size:13px;color:#475569;line-height:1.7;">{H.escape(note)}</p>
 
@@ -228,9 +247,7 @@ jobs:
                           <a href="{RUN_URL}" style="display:inline-block;background:linear-gradient(135deg,#ea580c,#f59e0b);color:#fff;font-size:13px;font-weight:800;text-decoration:none;padding:12px 26px;border-radius:10px;">Lihat Log Run</a>
                         </td>
                       </tr>
-                      <tr><td align="center" style="padding-top:12px;">
-                        <a href="{BRANCH_URL}" style="font-size:12px;color:#2563eb;font-weight:700;text-decoration:none;">Buka branch db-backups</a>
-                      </td></tr>
+                      {branch_link_html}
                     </table>
                   </td></tr>
                   <tr><td style="padding:20px 32px;border-top:1px solid #f1f5f9;text-align:center;">

@@ -37,14 +37,17 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 
 ## Database Backup (otomatis)
 
-Backup database Supabase jalan otomatis tiap hari lewat GitHub Actions
-(`.github/workflows/db-backup.yml`) dan disimpan di branch `db-backups`
-(30 file `.dump` terbaru). Repo ini private, jadi dump aman di repo yang sama.
+Backup database Supabase jalan otomatis tiap 2 hari lewat GitHub Actions
+(`.github/workflows/db-backup.yml`). Karena repo ini **publik**, file dump
+**tidak** disimpan di repo ini — dump diunggah ke **repo private terpisah**
+(30 file `.dump` terbaru). Kalau repo backup belum di-set, workflow tetap
+jalan (dump + laporan email) tapi dump tidak diunggah.
 
 ### Setup (sekali saja)
-1. Ambil connection string: **Supabase Dashboard → pilih project → Connect → Connection string → URI**, ganti `[YOUR-PASSWORD]` dengan password database.
-2. Simpan sebagai secret di GitHub: **repo → Settings → Secrets and variables → Actions → New repository secret**, nama `SUPABASE_DB_URL`.
-3. Tes sekali: tab **Actions → Daily DB Backup → Run workflow**, pastikan hijau dan branch `db-backups` muncul.
+1. Buat repo **private** khusus backup, misal `my-risol-app-backups`.
+2. Ambil connection string: **Supabase Dashboard → pilih project → Connect → Connection string → URI**, ganti `[YOUR-PASSWORD]` dengan password database.
+3. Simpan sebagai secret di GitHub: **repo → Settings → Secrets and variables → Actions → New repository secret**: `SUPABASE_DB_URL`, lalu `BACKUP_REPO` (mis. `ibrahimismann/my-risol-app-backups`) dan `BACKUP_TOKEN` (fine-grained PAT dengan akses **Contents: Read and write** ke repo backup itu).
+4. Tes sekali: tab **Actions → Daily DB Backup → Run workflow**, pastikan hijau dan dump muncul di repo backup.
 
 ### Backup manual (kapan aja)
 ```bash
@@ -59,7 +62,8 @@ pg_restore --no-owner --dbname="$SUPABASE_DB_URL_BARU" supabase-YYYY-MM-DD.dump
 Terus update `NEXT_PUBLIC_SUPABASE_URL` + key di Vercel, lalu redeploy.
 
 ### Ambil file backup
+Ambil dari repo backup private (clone/pull seperti repo biasa), lalu:
 ```bash
-git fetch origin db-backups
-git show origin/db-backups:supabase-YYYY-MM-DD.dump > backup.dump
+git clone https://github.com/USER/my-risol-app-backups.git
+ls my-risol-app-backups/*.dump
 ```
