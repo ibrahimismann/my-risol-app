@@ -15,6 +15,7 @@ import {
   buildAdminOrderNotification,
   ADMIN_PUSH_KEY,
 } from '@/Lib/order-notification';
+import { validateQris, getMerchantInfo } from '@/Lib/qris';
 
 interface DbProduct {
   id: number;
@@ -414,6 +415,11 @@ export default function SellerDashboardPage() {
   // URL yang benar-benar tersimpan di database — dipakai sebagai pembanding supaya
   // file QR lama bisa dihapus dari storage saat diganti/dikosongkan.
   const [qrSavedImageUrl, setQrSavedImageUrl] = useState('');
+  // 🔤 Payload QRIS statis (kolom qr_payload). Kalau terisi, checkout memakai
+  // QRIS DINAMIS: nominal total pesanan otomatis muncul di HP pembeli.
+  const [qrPayload, setQrPayload] = useState('');
+  const [qrSavedPayload, setQrSavedPayload] = useState('');
+  const [decodingQr, setDecodingQr] = useState(false);
   const [qrSavedAt, setQrSavedAt] = useState<string | null>(null);
   // Saklar pembayaran QR: kalau false, pilihan QR E-Wallet disembunyikan di checkout.
   const [qrEnabled, setQrEnabled] = useState(true);
@@ -438,6 +444,8 @@ export default function SellerDashboardPage() {
       } else if (data) {
         setQrImageUrl(data.qr_image_url || '');
         setQrSavedImageUrl(data.qr_image_url || '');
+        setQrPayload(data.qr_payload || '');
+        setQrSavedPayload(data.qr_payload || '');
         setQrSavedAt(data.updated_at || null);
         // Kolom qr_enabled bisa belum ada (migrasi belum dijalankan) → anggap aktif.
         setQrEnabled(data.qr_enabled !== false);
@@ -535,15 +543,63 @@ export default function SellerDashboardPage() {
     setTogglingQr(false);
   };
 
-  const saveQrSettings = async () => {
-    if (!qrImageUrl.trim()) {
-      showToast('Upload gambar QR atau tempel URL gambar QR terlebih dulu');
+  // 🔍 Baca payload QRIS langsung dari gambar QRIS statis (mis. screenshot dari
+  // SeaBank/e-wallet lain) — jadi admin tidak perlu scan pakai HP lain lalu
+  // menyalin string panjang secara manual.
+  const decodeQrisFromImage = async (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      showToast('File harus berupa gambar (JPG/PNG/WebP)');
       return;
+    }
+    setDecodingQr(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas tidak tersedia');
+      ctx.drawImage(bitmap, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const { default: jsQR } = await import('jsqr');
+      const result = jsQR(imageData.data, canvas.width, canvas.height);
+      if (!result?.data) {
+        showToast('QR tidak terbaca. Pakai gambar yang lebih jelas & terang.');
+        return;
+      }
+      const raw = result.data.trim();
+      const check = validateQris(raw);
+      if (!check.valid) {
+        showToast(`QR terbaca, tapi bukan QRIS valid: ${check.error}`);
+        return;
+      }
+      setQrPayload(raw);
+      showToast('Payload QRIS berhasil dibaca — klik Simpan QR Code untuk menerapkan');
+    } catch (e) {
+      console.error('[QR] Gagal membaca QR dari gambar:', e);
+      showToast('Gagal membaca gambar QR');
+    }
+    setDecodingQr(false);
+  };
+
+  const saveQrSettings = async () => {
+    const trimmedPayload = qrPayload.trim();
+    if (!qrImageUrl.trim() && !trimmedPayload) {
+      showToast('Upload gambar QR atau tempel URL/payload QRIS terlebih dulu');
+      return;
+    }
+    if (trimmedPayload) {
+      const check = validateQris(trimmedPayload);
+      if (!check.valid) {
+        showToast(`Payload QRIS tidak valid: ${check.error}`);
+        return;
+      }
     }
     setSavingQr(true);
     const payload = {
       id: QR_SETTINGS_ROW_ID,
-      qr_image_url: qrImageUrl.trim(),
+      qr_image_url: qrImageUrl.trim() || null,
+      qr_payload: trimmedPayload || null,
       updated_at: new Date().toISOString(),
     };
     const { error } = await supabase
@@ -563,7 +619,8 @@ export default function SellerDashboardPage() {
         await deleteQrFile(pendingQrUploadRef.current);
       }
       pendingQrUploadRef.current = '';
-      setQrSavedImageUrl(payload.qr_image_url);
+      setQrSavedImageUrl(payload.qr_image_url || '');
+      setQrSavedPayload(payload.qr_payload || '');
       setQrSavedAt(payload.updated_at);
       showToast(oldDeleted
         ? 'QR Code tersimpan — langsung dipakai di halaman checkout'
@@ -577,7 +634,7 @@ export default function SellerDashboardPage() {
     setSavingQr(true);
     const { error } = await supabase
       .from('store_settings')
-      .update({ qr_image_url: null, updated_at: new Date().toISOString() })
+      .update({ qr_image_url: null, qr_payload: null, updated_at: new Date().toISOString() })
       .eq('id', QR_SETTINGS_ROW_ID);
     if (error) {
       console.error('[QR] Gagal mengosongkan:', error);
@@ -591,6 +648,8 @@ export default function SellerDashboardPage() {
       pendingQrUploadRef.current = '';
       setQrSavedImageUrl('');
       setQrImageUrl('');
+      setQrPayload('');
+      setQrSavedPayload('');
       showToast(results.every(Boolean)
         ? 'QR Code dikosongkan — checkout kembali pakai QR placeholder'
         : 'QR Code dikosongkan, tapi ada file lama yang gagal dihapus dari storage'
@@ -3064,7 +3123,13 @@ export default function SellerDashboardPage() {
                         )}
                       </div>
                       <div className="p-5 bg-white border-2 border-slate-100 rounded-3xl shadow-md flex items-center justify-center">
-                        {qrImageUrl ? (
+                        {qrSavedPayload ? (
+                          <img
+                            src={`/api/qris/dynamic?amount=10000&v=${encodeURIComponent(qrSavedAt || '')}`}
+                            alt="Preview QRIS dinamis (contoh nominal Rp 10.000)"
+                            className="w-48 h-48 object-contain rounded-xl"
+                          />
+                        ) : qrImageUrl ? (
                           <img src={qrImageUrl} alt="Preview QR E-Wallet" className="w-48 h-48 object-contain rounded-xl" />
                         ) : (
                           <div className="text-center space-y-1.5 py-6">
@@ -3078,6 +3143,11 @@ export default function SellerDashboardPage() {
                           </div>
                         )}
                       </div>
+                      {qrSavedPayload && (
+                        <p className="text-[10px] font-bold text-emerald-600 mt-2 text-center">
+                          Contoh QR dengan nominal Rp 10.000 — nominal asli mengikuti total pesanan pembeli.
+                        </p>
+                      )}
                     </div>
 
                     {/* Upload gambar QR dari perangkat */}
@@ -3127,6 +3197,72 @@ export default function SellerDashboardPage() {
                         placeholder="https://... (gambar QR)"
                         className="w-full px-4 py-3 rounded-2xl border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-orange-500"
                       />
+                    </div>
+
+                    {/* ===== QRIS Dinamis: nominal otomatis saat pembeli scan ===== */}
+                    <div className="rounded-2xl border border-orange-100 bg-orange-50/40 p-4 mb-4">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <p className="text-[11px] font-black text-orange-700">QRIS Dinamis — Nominal Otomatis</p>
+                        {qrPayload.trim() && (
+                          <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded-full border ${validateQris(qrPayload.trim()).valid ? 'text-emerald-600 bg-emerald-50 border-emerald-100' : 'text-red-600 bg-red-50 border-red-100'}`}>
+                            {validateQris(qrPayload.trim()).valid ? 'Payload valid' : 'Tidak valid'}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-500 font-medium leading-relaxed mb-3">
+                        Upload gambar QRIS statis milikmu (atau tempel payload-nya). Aplikasi mengubahnya jadi QRIS
+                        bernominal, jadi pembeli scan → total pesanan langsung terisi di HP-nya. Dana tetap masuk ke
+                        rekening yang sama, dan verifikasi pembayaran tetap manual seperti biasa.
+                      </p>
+
+                      <label className="block cursor-pointer mb-2">
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={decodingQr}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) decodeQrisFromImage(file);
+                            e.target.value = '';
+                          }}
+                        />
+                        <div className={`border-2 border-dashed rounded-xl py-3 flex items-center justify-center gap-2 text-center transition ${decodingQr ? 'border-orange-300 bg-white' : 'border-orange-200 hover:border-orange-300 hover:bg-white'}`}>
+                          {decodingQr ? (
+                            <>
+                              <span className="w-4 h-4 border-2 border-orange-200 border-t-orange-500 rounded-full animate-spin"></span>
+                              <p className="text-[11px] font-black text-orange-600">Membaca QR dari gambar...</p>
+                            </>
+                          ) : (
+                            <p className="text-[11px] font-black text-orange-700">Upload gambar QRIS statis</p>
+                          )}
+                        </div>
+                      </label>
+
+                      <textarea
+                        value={qrPayload}
+                        onChange={(e) => setQrPayload(e.target.value)}
+                        rows={3}
+                        placeholder="00020101021126...  (payload QRIS statis)"
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white font-mono text-[10px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-orange-500 break-all"
+                      />
+
+                      {qrPayload.trim() && !validateQris(qrPayload.trim()).valid && (
+                        <p className="text-[10px] font-bold text-red-600 mt-1.5">
+                          {validateQris(qrPayload.trim()).error}
+                        </p>
+                      )}
+
+                      {qrPayload.trim() && validateQris(qrPayload.trim()).valid && (
+                        <p className="text-[10px] font-bold text-emerald-700 mt-1.5">
+                          Merchant terbaca: {getMerchantInfo(qrPayload.trim()).name || '-'}
+                          {getMerchantInfo(qrPayload.trim()).city ? ` — ${getMerchantInfo(qrPayload.trim()).city}` : ''}
+                        </p>
+                      )}
+
+                      {qrSavedPayload && qrPayload.trim() === qrSavedPayload && (
+                        <p className="text-[10px] font-bold text-emerald-600 mt-1.5">Aktif di checkout — nominal otomatis.</p>
+                      )}
                     </div>
 
                     {qrSavedAt && (

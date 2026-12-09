@@ -83,7 +83,6 @@ before update on public.store_settings
 for each row
 execute function public.touch_store_settings_updated_at();
 
--- 5) CATATAN: kalau tabel ini terlanjur dibuat dari versi sebelumnya (yang
---    punya kolom qr_payload), kolom itu sekarang tidak dipakai aplikasi.
---    Hapus manual kalau ingin bersih (opsional, tidak wajib):
---    ALTER TABLE public.store_settings DROP COLUMN IF EXISTS qr_payload;
+-- 5) CATATAN: kolom qr_payload (payload QRIS statis untuk QRIS dinamis /
+--    nominal otomatis) ditambahkan oleh migrasi terpisah:
+--    jalankan supabase-qris-dynamic.sql.

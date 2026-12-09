@@ -41,6 +41,13 @@ export default function CheckoutPage() {
   // 💳 Gambar QR E-Wallet yang tampil di halaman ini — dikelola admin lewat
   // Dashboard > Pengaturan (tabel "store_settings", lihat supabase-qr-settings.sql).
   const [qrImageUrl, setQrImageUrl] = useState('');
+  // 🔤 Payload QRIS statis milik merchant (kolom qr_payload). Kalau ada, checkout
+  // TIDAK memakai gambar QR statis, tapi QRIS dinamis yang nominalnya sudah
+  // terisi otomatis sesuai total pesanan (lihat app/api/qris/dynamic).
+  const [qrPayload, setQrPayload] = useState('');
+  // 💳 QRIS dinamis dari payment gateway (Midtrans) — kalau aktif, pembayaran
+  // terverifikasi otomatis lewat webhook, bukan diklik admin.
+  const [gatewayQrUrl, setGatewayQrUrl] = useState('');
   // Admin bisa menonaktifkan pembayaran QR sementara (mis. QRIS belum terdaftar).
   const [qrEnabled, setQrEnabled] = useState(true);
 
@@ -90,6 +97,7 @@ export default function CheckoutPage() {
       }
       if (data) {
         if (data.qr_image_url) setQrImageUrl(String(data.qr_image_url).trim());
+        if (data.qr_payload) setQrPayload(String(data.qr_payload).trim());
         setQrEnabled(data.qr_enabled !== false);
         // Kalau QR dinonaktifkan, batalkan pilihan QR yang mungkin sudah terlanjur aktif.
         if (data.qr_enabled === false) setPaymentMethod(null);
@@ -465,6 +473,7 @@ export default function CheckoutPage() {
 
     setIsSubmittingOrder(true);
     setQrPollingError(false);
+    setGatewayQrUrl('');
 
     // 🗄️ Masukkan pesanan ke DB sekarang — status "Menunggu Konfirmasi" +
     // payment_verified = false. Admin tinggal klik "Verifikasi" di dashboard.
@@ -528,6 +537,28 @@ export default function CheckoutPage() {
       }
     } catch (err) {
       console.error('Gagal menyimpan pesanan QR:', err);
+    }
+
+    // 💳 Minta QRIS dinamis resmi dari payment gateway (kalau dikonfigurasi).
+    // Keuntungannya: pembayaran terverifikasi OTOMATIS lewat webhook
+    // (/api/payment/webhook) — admin tidak perlu klik "Verifikasi Bayar".
+    // Kalau gateway belum diatur / gagal, checkout tetap jalan pakai QRIS lokal.
+    if (typeof insertedOrderId === 'number') {
+      try {
+        const payRes = await fetch('/api/payment/create', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: insertedOrderId }),
+        });
+        const payData = await payRes.json().catch(() => null);
+        if (payData?.qrUrl) {
+          setGatewayQrUrl(String(payData.qrUrl));
+        } else if (payData?.error) {
+          console.warn('[Checkout] QRIS gateway tidak aktif:', payData.error);
+        }
+      } catch (err) {
+        console.warn('[Checkout] Gagal menghubungi payment gateway:', err);
+      }
     }
 
     // Simpan id pesanan di localStorage buat jaga-jaga kalau halaman ke-reload
@@ -675,6 +706,7 @@ export default function CheckoutPage() {
 
     localStorage.removeItem('qrewallet_pending_order');
     setPendingOrderId(null);
+    setGatewayQrUrl('');
     setCheckoutStage('form');
   };
 
@@ -683,14 +715,24 @@ export default function CheckoutPage() {
     setPaymentMethod(null);
     setLastOrder(null);
     setPendingOrderId(null);
+    setGatewayQrUrl('');
   };
 
   const qrPlaceholderData = encodeURIComponent(
     `RisolPro Pembayaran | Total: Rp${totalPayment.toLocaleString('id-ID')} | ${userData.name || 'Pelanggan'}`
   );
   // ✅ API QR code ini gratis & tanpa kredensial (api.qrserver.com) — gak perlu API key buat generate QR
-  // Pakai gambar QR dari admin; kalau belum diatur, tampilkan placeholder.
-  const qrImageSrc = qrImageUrl || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrPlaceholderData}`;
+  // Urutan prioritas QR yang tampil:
+  //   1. qr_payload ada  → QRIS DINAMIS, nominal total pesanan sudah tertanam
+  //   2. qr_image_url ada → gambar QR statis dari admin (nominal diketik pembeli)
+  //   3. dua-duanya kosong → QR placeholder (bukan pembayaran sungguhan)
+  const qrIsGateway = Boolean(gatewayQrUrl);
+  const qrIsDynamic = !qrIsGateway && Boolean(qrPayload) && totalPayment > 0;
+  const qrImageSrc = qrIsGateway
+    ? gatewayQrUrl
+    : qrIsDynamic
+      ? `/api/qris/dynamic?amount=${totalPayment}`
+      : qrImageUrl || `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${qrPlaceholderData}`;
 
   return (
     <div className="min-h-screen bg-slate-50/70 text-slate-800 flex flex-col justify-between font-sans selection:bg-orange-500 selection:text-white">
@@ -1035,6 +1077,20 @@ export default function CheckoutPage() {
               </div>
             </div>
 
+            {qrIsGateway ? (
+              <p className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2">
+                Nominal sudah otomatis terisi, dan pembayaran diverifikasi otomatis — struk muncul begitu dana masuk.
+              </p>
+            ) : qrIsDynamic ? (
+              <p className="text-[10px] font-bold text-emerald-600 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2">
+                Nominal pembayaran sudah otomatis terisi saat kamu scan — tidak perlu mengetik jumlahnya.
+              </p>
+            ) : (
+              <p className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2">
+                Nominal belum otomatis: ketik <b>Rp {totalPayment.toLocaleString('id-ID')}</b> sesuai total di atas setelah scan.
+              </p>
+            )}
+
             <div className="bg-orange-50/70 border border-orange-100 rounded-2xl p-4">
               <p className="text-[10px] font-extrabold uppercase tracking-widest text-orange-600 mb-1">Total yang Harus Dibayar</p>
               <p className="text-2xl font-black text-slate-900">Rp {totalPayment.toLocaleString('id-ID')}</p>
@@ -1046,7 +1102,9 @@ export default function CheckoutPage() {
               <div>
                 <p className="text-xs font-black text-slate-700">Menunggu Konfirmasi Pembayaran</p>
                 <p className="text-[10px] text-slate-400 font-medium mt-1 leading-relaxed">
-                  Halaman ini akan otomatis berubah menjadi struk begitu admin memverifikasi pembayaran Anda diterima. Jangan tutup halaman ini setelah selesai membayar.
+                  {qrIsGateway
+                    ? 'Pembayaran dicek otomatis oleh payment gateway — halaman ini langsung menjadi struk begitu dana diterima. Jangan tutup halaman ini setelah selesai membayar.'
+                    : 'Halaman ini akan otomatis berubah menjadi struk begitu admin memverifikasi pembayaran Anda diterima. Jangan tutup halaman ini setelah selesai membayar.'}
                 </p>
               </div>
             </div>
